@@ -23,7 +23,7 @@ mod sanitize;
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -105,9 +105,9 @@ struct MissingEntry {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Gui => gui::run()
+        None | Some(Commands::Gui) => gui::run()
             .map_err(|error| anyhow::anyhow!("falha ao iniciar a interface gráfica: {error}")),
-        Commands::Scan {
+        Some(Commands::Scan {
             world,
             mods,
             min,
@@ -115,7 +115,7 @@ fn main() -> Result<()> {
             base_project,
             output,
             config,
-        } => scan(world, mods, min, max, base_project, output, config),
+        }) => scan(world, mods, min, max, base_project, output, config),
     }
 }
 

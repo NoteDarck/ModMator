@@ -17,10 +17,11 @@ No Windows, prefira o instalador `.msi`. Em distribuições Debian/Ubuntu use o 
 
 ### Interface gráfica
 
-Para abrir a interface desktop no CachyOS/Linux, execute:
+Para abrir a interface desktop no CachyOS/Linux, execute `./modmator` sem argumentos (ou `./modmator gui`). O `.AppImage` também abre a janela direto ao ser executado:
 
 ```bash
-./modmator gui
+chmod +x modmator-v0.2.3-linux-x86_64.AppImage
+./modmator-v0.2.3-linux-x86_64.AppImage
 ```
 
 A janela permite escolher a pasta do mundo, a pasta `mods/`, o projeto base, o arquivo de saída, a configuração e os limites mínimo/máximo. O botão **Executar importação** roda o processamento em segundo plano e exibe o log, os erros e uma barra de progresso na própria janela.
@@ -41,10 +42,10 @@ O programa aceita saves reais do Minecraft Java: selecione a pasta do mundo que 
 
 ### CachyOS/Linux: nada aparece ao executar
 
-Não abra o binário pelo gerenciador de arquivos, pois a janela de terminal pode fechar imediatamente. Execute pelo terminal para ver os diagnósticos:
+O AppImage precisa ter permissão de execução (`chmod +x modmator-*-linux-x86_64.AppImage`) e, em sistemas sem FUSE, pode ser extraído e executado com `./modmator-*-linux-x86_64.AppImage --appimage-extract-and-run`. Como o AppImage não depende do FUSE para abrir a janela uma vez extraído, prefira também o `.tar.gz` ou o `.deb` se o AppImage não iniciar. Rode pelo terminal para ver os diagnósticos:
 
 ```bash
-./modmator --help
+./modmator gui
 ./modmator scan --world ./teste/world --mods ./teste/mods \
   --min=-20,60,-20 --max=20,80,20 \
   --base-project ./teste/cena_base.miproject \

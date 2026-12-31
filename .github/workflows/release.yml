@@ -14,7 +14,8 @@ env:
 jobs:
   linux:
     name: Linux installers x86_64
-    runs-on: ubuntu-latest
+    # Ubuntu 22.04 (glibc 2.35) mantém os binários executáveis em distros mais antigas.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -48,12 +49,12 @@ jobs:
           Comment=Importador offline de blocos de mods para Mine-imator
           Exec=modmator
           Icon=modmator
-          Terminal=true
+          Terminal=false
           Categories=Utility;Development;
           EOF
           wget -q "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -O appimagetool
           chmod +x appimagetool
-          ARCH=x86_64 ./appimagetool AppDir "${APP}-${version}-linux-x86_64.AppImage"
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool AppDir "${APP}-${version}-linux-x86_64.AppImage"
       - name: Build tarball
         run: |
           mkdir -p package
