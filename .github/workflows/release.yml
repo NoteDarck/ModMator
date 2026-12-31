@@ -98,15 +98,17 @@ jobs:
 
   macos:
     name: macOS installers ${{ matrix.arch }}
-    runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: x86_64
             target: x86_64-apple-darwin
+            runner: macos-13
           - arch: aarch64
             target: aarch64-apple-darwin
+            runner: macos-14
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
