@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="ModMator" Language="1033" Version="0.2.2" Manufacturer="NoteDarck" UpgradeCode="7B0A54B1-0C7F-4F78-9D06-2D7B8B1F4B5A">
+  <Product Id="*" Name="ModMator" Language="1033" Version="0.2.3" Manufacturer="NoteDarck" UpgradeCode="7B0A54B1-0C7F-4F78-9D06-2D7B8B1F4B5A">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of ModMator is already installed." />
     <MediaTemplate />

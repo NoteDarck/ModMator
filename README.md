@@ -37,7 +37,7 @@ cargo run -- scan \
   --output ./cena_mobiliada.miproject
 ```
 
-O programa aceita saves reais do Minecraft Java: selecione a pasta do mundo que contém `region/*.mca` em `--world`. O leitor processa regiões Anvil, chunks comprimidos e paletas de blocos NBT modernas e legadas, filtrando os blocos pelos limites informados. Para testes simples, também aceita `blocks.json` (lista de objetos `{id,state,x,y,z}`) ou `blocks.csv` (`id,x,y,z`) dentro de `--world`. Blocos sem blockstate encontrado recebem `modmator:missing_proxy` e são listados em `missing_models.json` sem interromper a execução.
+O programa aceita saves reais do Minecraft Java: selecione a pasta do mundo que contém `region/*.mca` em `--world`. O leitor processa regiões Anvil, chunks comprimidos e paletas de blocos NBT modernas e legadas, filtrando os blocos pelos limites informados. Para testes simples, também aceita `blocks.json` (lista de objetos `{id,state,x,y,z}`) ou `blocks.csv` (`id,x,y,z`) dentro de `--world`. Blocos sem blockstate encontrado recebem `modmator:missing_proxy` e são listados em `missing_models.json` sem interromper a execução. Antes de gravar a saída, o projeto base é copiado para `.modmator_backups/` ao lado do arquivo de saída; blocos com `facing` horizontal (`north`, `east`, `south`, `west`) entram no projeto com a rotação Y correspondente.
 
 ### CachyOS/Linux: nada aparece ao executar
 

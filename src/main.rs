@@ -91,6 +91,8 @@ struct Config {
 }
 #[derive(Debug, Serialize)]
 struct MissingReport {
+    backup_path: String,
+    rotated_blocks: usize,
     missing_models: Vec<MissingEntry>,
 }
 #[derive(Debug, Serialize)]
@@ -174,14 +176,23 @@ fn scan(
         &fs::read(&base).with_context(|| format!("abrindo projeto base {}", base.display()))?,
     )
     .context("o projeto base não é JSON válido")?;
-    inject(&mut project, &resolved, min, &config)?;
-    if let Some(parent) = output.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
+    let rotated_blocks = inject(&mut project, &resolved, min, &config)?;
+    let output_dir = output
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if !output_dir.as_os_str().is_empty() {
+        fs::create_dir_all(output_dir)?;
     }
+    let backup_path = sanitize::backup_base_project(&base, &output_dir.join(".modmator_backups"))?;
+    eprintln!(
+        "ModMator: backup do projeto base em {}",
+        backup_path.display()
+    );
     fs::write(&output, serde_json::to_vec_pretty(&project)?)?;
     let report = MissingReport {
+        backup_path: backup_path.display().to_string(),
+        rotated_blocks,
         missing_models: missing
             .into_iter()
             .map(|(id, coordinates)| MissingEntry {
@@ -336,7 +347,7 @@ fn inject(
     resolved: &[(Block, Option<Asset>)],
     origin: Point,
     config: &Config,
-) -> Result<()> {
+) -> Result<usize> {
     let root = project
         .as_object_mut()
         .ok_or_else(|| anyhow::anyhow!("projeto base precisa ser um objeto JSON"))?;
@@ -344,12 +355,24 @@ fn inject(
         .entry("modmator")
         .or_insert_with(|| json!({"static": [], "interactive": []}));
     let groups = nodes.as_object_mut().unwrap();
+    let mut rotated_blocks = 0usize;
     for (block, asset) in resolved {
         let interactive = config
             .interactive
             .iter()
             .any(|prefix| block.id.starts_with(prefix));
-        let item = json!({"id": block.id, "position": [block.x - origin.x, block.y - origin.y, block.z - origin.z], "state": block.state, "model": asset.as_ref().map(|a| a.model.clone()).unwrap_or_else(|| "modmator:missing_proxy".into())});
+        let facing = block.state.get("facing").map(String::as_str);
+        let (rotation_y, rotated) = sanitize::normalize_rotation_y(facing, 0.0);
+        if rotated {
+            rotated_blocks += 1;
+        }
+        let item = json!({
+            "id": block.id,
+            "position": [block.x - origin.x, block.y - origin.y, block.z - origin.z],
+            "rotation": [0.0, rotation_y, 0.0],
+            "state": block.state,
+            "model": asset.as_ref().map(|a| a.model.clone()).unwrap_or_else(|| "modmator:missing_proxy".into()),
+        });
         groups
             .entry(if interactive { "interactive" } else { "static" })
             .or_insert_with(|| json!([]))
@@ -357,7 +380,7 @@ fn inject(
             .unwrap()
             .push(item);
     }
-    Ok(())
+    Ok(rotated_blocks)
 }
 
 #[cfg(test)]
@@ -405,6 +428,34 @@ mod tests {
         assert_eq!(
             v["modmator"]["static"][0]["model"],
             "modmator:missing_proxy"
+        );
+        assert_eq!(
+            v["modmator"]["static"][0]["rotation"],
+            json!([0.0, 0.0, 0.0])
+        );
+    }
+
+    #[test]
+    fn injects_facing_rotation() {
+        let mut v = json!({"version": 1});
+        let b = Block {
+            id: "m:chair".into(),
+            state: BTreeMap::from([("facing".to_string(), "west".to_string())]),
+            x: 0,
+            y: 0,
+            z: 0,
+        };
+        let rotated = inject(
+            &mut v,
+            &[(b, None)],
+            Point { x: 0, y: 0, z: 0 },
+            &Config::default(),
+        )
+        .unwrap();
+        assert_eq!(rotated, 1);
+        assert_eq!(
+            v["modmator"]["static"][0]["rotation"],
+            json!([0.0, 270.0, 0.0])
         );
     }
 }
