@@ -23,7 +23,7 @@ Para abrir a interface desktop no CachyOS/Linux, execute:
 ./modmator gui
 ```
 
-A janela permite escolher a pasta do mundo, a pasta `mods/`, o projeto base, o arquivo de saída, a configuração e os limites mínimo/máximo. O botão **Executar importação** roda o processamento em segundo plano e exibe o log e os erros na própria janela.
+A janela permite escolher a pasta do mundo, a pasta `mods/`, o projeto base, o arquivo de saída, a configuração e os limites mínimo/máximo. O botão **Executar importação** roda o processamento em segundo plano e exibe o log, os erros e uma barra de progresso na própria janela.
 
 ### Linha de comando
 
@@ -37,7 +37,7 @@ cargo run -- scan \
   --output ./cena_mobiliada.miproject
 ```
 
-A primeira versão aceita `blocks.json` (lista de objetos `{id,state,x,y,z}`) ou `blocks.csv` (`id,x,y,z`) dentro de `--world`. Isso permite validar o pipeline sem depender de uma versão específica do formato Anvil; o adaptador `.mca`/`.litematic` fica isolado na camada de entrada. Blocos sem blockstate encontrado recebem `modmator:missing_proxy` e são listados em `missing_models.json` sem interromper a execução.
+O programa aceita saves reais do Minecraft Java: selecione a pasta do mundo que contém `region/*.mca` em `--world`. O leitor processa regiões Anvil, chunks comprimidos e paletas de blocos NBT modernas e legadas, filtrando os blocos pelos limites informados. Para testes simples, também aceita `blocks.json` (lista de objetos `{id,state,x,y,z}`) ou `blocks.csv` (`id,x,y,z`) dentro de `--world`. Blocos sem blockstate encontrado recebem `modmator:missing_proxy` e são listados em `missing_models.json` sem interromper a execução.
 
 ### CachyOS/Linux: nada aparece ao executar
 
@@ -51,7 +51,7 @@ Não abra o binário pelo gerenciador de arquivos, pois a janela de terminal pod
   --output ./teste/cena_mobiliada.miproject
 ```
 
-O save real do Minecraft contém `region/*.mca`. A versão atual informa claramente que esse formato ainda não está habilitado; para testar o pipeline disponível, crie `blocks.json` dentro de `--world` ou use `blocks.csv`. Se aparecer `permission denied`, rode `chmod +x modmator`; se aparecer `projeto base não existe`, corrija o caminho de `--base-project`.
+O save real do Minecraft contém `region/*.mca`; informe a pasta raiz do save, e não um arquivo `.mca` isolado. Se aparecer `permission denied`, rode `chmod +x modmator`; se aparecer `projeto base não existe`, corrija o caminho de `--base-project`.
 
 Consulte `modmator.toml.example` para classificar prefixos interativos.
 

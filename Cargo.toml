@@ -9,6 +9,8 @@ license = "Apache-2.0"
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 eframe = "0.29"
+fastanvil = "0.32"
+fastnbt = "2"
 rayon = "1"
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }

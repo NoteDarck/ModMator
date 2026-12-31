@@ -11,6 +11,7 @@ use std::{
 use walkdir::WalkDir;
 use zip::ZipArchive;
 
+mod anvil;
 mod gui;
 mod sanitize;
 
@@ -136,11 +137,12 @@ fn scan(
     }
     eprintln!("ModMator: lendo entrada {}", world.display());
     let config = load_config(&config_path)?;
-    let blocks = read_blocks(&world)
-        .context("não foi possível ler os blocos do mundo")?
-        .into_iter()
-        .filter(|b| in_bounds(b, min, max))
-        .collect::<Vec<_>>();
+    let blocks = read_blocks(&world, min, max, |current, total, label| {
+        eprintln!("ModMator: PROGRESS {current} {total} {label}");
+    })
+    .context("não foi possível ler os blocos do mundo")?
+    .into_iter()
+    .collect::<Vec<_>>();
     eprintln!("ModMator: {} blocos dentro dos limites", blocks.len());
     let cache_dir = world
         .parent()
@@ -149,6 +151,7 @@ fn scan(
     fs::create_dir_all(&cache_dir)?;
     let jars = find_jars(&mods)?;
     eprintln!("ModMator: {} arquivo(s) JAR encontrado(s)", jars.len());
+    eprintln!("ModMator: PROGRESS 0 1 resolvendo assets");
     let resolved: Vec<(Block, Option<Asset>)> = blocks
         .par_iter()
         .map(|block| {
@@ -156,6 +159,7 @@ fn scan(
             (block.clone(), asset)
         })
         .collect();
+    eprintln!("ModMator: PROGRESS 1 1 assets resolvidos");
     let mut missing: BTreeMap<String, Vec<Point>> = BTreeMap::new();
     for (block, asset) in &resolved {
         if asset.is_none() {
@@ -215,12 +219,12 @@ fn in_bounds(b: &Block, min: Point, max: Point) -> bool {
         && b.z <= min.z.max(max.z)
 }
 
-fn read_blocks(world: &Path) -> Result<Vec<Block>> {
+fn read_blocks<F>(world: &Path, min: Point, max: Point, mut progress: F) -> Result<Vec<Block>>
+where
+    F: FnMut(usize, usize, &str),
+{
     if world.is_dir() && world.join("region").is_dir() {
-        bail!(
-            "save Minecraft detectado em {} (region/*.mca), mas o leitor Anvil ainda não está habilitado nesta versão; use blocks.json/blocks.csv para o smoke test ou atualize para uma versão com suporte Anvil",
-            world.display()
-        );
+        return anvil::read_world(world, min, max, progress);
     }
     if world.is_file()
         && world
@@ -228,7 +232,7 @@ fn read_blocks(world: &Path) -> Result<Vec<Block>> {
             .is_some_and(|extension| extension == "mca")
     {
         bail!(
-            "arquivo Anvil detectado em {}; o leitor .mca ainda não está habilitado nesta versão",
+            "arquivo .mca isolado detectado em {}; selecione a pasta do save que contém a subpasta region/",
             world.display()
         );
     }
@@ -238,7 +242,12 @@ fn read_blocks(world: &Path) -> Result<Vec<Block>> {
         world.join("blocks.json")
     };
     if json_path.exists() {
-        return Ok(serde_json::from_slice(&fs::read(json_path)?)?);
+        let blocks: Vec<Block> = serde_json::from_slice(&fs::read(json_path)?)?;
+        progress(1, 1, "blocks.json carregado");
+        return Ok(blocks
+            .into_iter()
+            .filter(|block| in_bounds(block, min, max))
+            .collect());
     }
     let csv_path = if world.is_file() {
         world.to_path_buf()
@@ -246,9 +255,14 @@ fn read_blocks(world: &Path) -> Result<Vec<Block>> {
         world.join("blocks.csv")
     };
     if csv_path.exists() {
-        return read_csv(&csv_path);
+        let blocks = read_csv(&csv_path)?;
+        progress(1, 1, "blocks.csv carregado");
+        return Ok(blocks
+            .into_iter()
+            .filter(|block| in_bounds(block, min, max))
+            .collect());
     }
-    bail!("entrada não encontrada: esperado blocks.json ou blocks.csv em {} (adaptadores .mca/.litematic serão adicionados em versões futuras)", world.display())
+    bail!("entrada não encontrada: esperado uma pasta de save com region/*.mca, blocks.json ou blocks.csv em {}", world.display())
 }
 fn read_csv(path: &Path) -> Result<Vec<Block>> {
     fs::read_to_string(path)?

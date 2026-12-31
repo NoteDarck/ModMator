@@ -1,6 +1,7 @@
 use eframe::egui;
 use rfd::FileDialog;
-use std::process::Command;
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 
@@ -15,10 +16,13 @@ struct GuiApp {
     config: String,
     log: String,
     running: bool,
+    progress: f32,
+    progress_label: String,
     result_rx: Option<Receiver<RunResult>>,
 }
 
 enum RunResult {
+    Log(String),
     Finished { success: bool, output: String },
 }
 
@@ -91,49 +95,112 @@ impl GuiApp {
         let (tx, rx) = mpsc::channel();
         self.result_rx = Some(rx);
         self.running = true;
+        self.progress = 0.0;
+        self.progress_label = "Iniciando...".into();
         self.log = "Executando ModMator...\n".into();
         thread::spawn(move || {
-            let result = Command::new(executable).args(args).output();
-            let message = match result {
-                Ok(output) => {
-                    let mut text = String::from_utf8_lossy(&output.stdout).to_string();
-                    text.push_str(&String::from_utf8_lossy(&output.stderr));
-                    RunResult::Finished {
-                        success: output.status.success(),
-                        output: text,
+            let result = Command::new(executable)
+                .args(args)
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn();
+            let mut child = match result {
+                Ok(child) => child,
+                Err(error) => {
+                    let _ = tx.send(RunResult::Finished {
+                        success: false,
+                        output: format!("Falha ao iniciar o processo: {error}"),
+                    });
+                    return;
+                }
+            };
+            if let Some(stderr) = child.stderr.take() {
+                for line in BufReader::new(stderr).lines() {
+                    match line {
+                        Ok(line) => {
+                            let _ = tx.send(RunResult::Log(line));
+                        }
+                        Err(error) => {
+                            let _ = tx.send(RunResult::Log(format!("Erro lendo log: {error}")));
+                            break;
+                        }
                     }
                 }
-                Err(error) => RunResult::Finished {
-                    success: false,
-                    output: format!("Falha ao iniciar o processo: {error}"),
-                },
-            };
-            let _ = tx.send(message);
+            }
+            match child.wait() {
+                Ok(status) => {
+                    let _ = tx.send(RunResult::Finished {
+                        success: status.success(),
+                        output: String::new(),
+                    });
+                }
+                Err(error) => {
+                    let _ = tx.send(RunResult::Finished {
+                        success: false,
+                        output: format!("Falha aguardando o processo: {error}"),
+                    });
+                }
+            }
         });
     }
 
     fn poll_result(&mut self) {
-        let Some(receiver) = &self.result_rx else {
+        let Some(receiver) = self.result_rx.take() else {
             return;
         };
-        match receiver.try_recv() {
-            Ok(RunResult::Finished { success, output }) => {
-                self.running = false;
-                self.log.push_str(&output);
-                self.log.push_str(if success {
-                    "\nConcluído com sucesso.\n"
-                } else {
-                    "\nFalha. Leia a mensagem acima.\n"
-                });
-                self.result_rx = None;
+        let mut finished = false;
+        loop {
+            let event = match receiver.try_recv() {
+                Ok(event) => event,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.running = false;
+                    self.log
+                        .push_str("\nO processo foi encerrado sem retornar resultado.\n");
+                    finished = true;
+                    break;
+                }
+            };
+            match event {
+                RunResult::Log(line) => {
+                    if let Some(rest) = line.strip_prefix("ModMator: PROGRESS ") {
+                        let mut parts = rest.splitn(3, ' ');
+                        let current = parts
+                            .next()
+                            .and_then(|value| value.parse::<f32>().ok())
+                            .unwrap_or(0.0);
+                        let total = parts
+                            .next()
+                            .and_then(|value| value.parse::<f32>().ok())
+                            .unwrap_or(1.0)
+                            .max(1.0);
+                        self.progress = (current / total).clamp(0.0, 1.0);
+                        self.progress_label = parts.next().unwrap_or("Processando...").to_string();
+                    }
+                    self.log.push_str(&line);
+                    self.log.push('\n');
+                }
+                RunResult::Finished { success, output } => {
+                    self.running = false;
+                    self.log.push_str(&output);
+                    self.progress = if success { 1.0 } else { self.progress };
+                    self.progress_label = if success {
+                        "Concluído".into()
+                    } else {
+                        "Falhou".into()
+                    };
+                    self.log.push_str(if success {
+                        "\nConcluído com sucesso.\n"
+                    } else {
+                        "\nFalha. Leia a mensagem acima.\n"
+                    });
+                    finished = true;
+                    break;
+                }
             }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.running = false;
-                self.log
-                    .push_str("\nO processo foi encerrado sem retornar resultado.\n");
-                self.result_rx = None;
-            }
-            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        if !finished {
+            self.result_rx = Some(receiver);
         }
     }
 
@@ -182,7 +249,12 @@ impl eframe::App for GuiApp {
                 ui.label("Máximo (x,y,z)");
                 ui.add(egui::TextEdit::singleline(&mut self.max).desired_width(150.0));
             });
-            ui.label("A versão atual aceita blocks.json/blocks.csv dentro da pasta do mundo; saves com region/*.mca ainda são reportados como não suportados.");
+            ui.label("Aceita mundos reais do Minecraft com region/*.mca ou entradas blocks.json/blocks.csv.");
+            ui.add(egui::ProgressBar::new(self.progress).text(format!(
+                "{} — {:.0}%",
+                self.progress_label,
+                self.progress * 100.0
+            )));
             ui.horizontal(|ui| {
                 let button = ui.add_enabled(!self.running, egui::Button::new(if self.running { "Executando..." } else { "Executar importação" }));
                 if button.clicked() { self.start_scan(); }
