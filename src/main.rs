@@ -11,6 +11,8 @@ use std::{
 use walkdir::WalkDir;
 use zip::ZipArchive;
 
+mod sanitize;
+
 #[derive(Parser, Debug)]
 #[command(
     name = "modmator",
