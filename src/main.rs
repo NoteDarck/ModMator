@@ -120,18 +120,30 @@ fn scan(
     output: PathBuf,
     config_path: PathBuf,
 ) -> Result<()> {
+    if !world.exists() {
+        bail!("pasta/arquivo do mundo não existe: {}", world.display());
+    }
+    if !mods.exists() {
+        bail!("pasta de mods não existe: {}", mods.display());
+    }
+    if !base.exists() {
+        bail!("projeto base não existe: {}", base.display());
+    }
+    eprintln!("ModMator: lendo entrada {}", world.display());
     let config = load_config(&config_path)?;
     let blocks = read_blocks(&world)
         .context("não foi possível ler os blocos do mundo")?
         .into_iter()
         .filter(|b| in_bounds(b, min, max))
         .collect::<Vec<_>>();
+    eprintln!("ModMator: {} blocos dentro dos limites", blocks.len());
     let cache_dir = world
         .parent()
         .unwrap_or(Path::new("."))
         .join(".modmator_cache");
     fs::create_dir_all(&cache_dir)?;
     let jars = find_jars(&mods)?;
+    eprintln!("ModMator: {} arquivo(s) JAR encontrado(s)", jars.len());
     let resolved: Vec<(Block, Option<Asset>)> = blocks
         .par_iter()
         .map(|block| {
@@ -154,6 +166,11 @@ fn scan(
     )
     .context("o projeto base não é JSON válido")?;
     inject(&mut project, &resolved, min, &config)?;
+    if let Some(parent) = output.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
     fs::write(&output, serde_json::to_vec_pretty(&project)?)?;
     let report = MissingReport {
         missing_models: missing
@@ -194,6 +211,22 @@ fn in_bounds(b: &Block, min: Point, max: Point) -> bool {
 }
 
 fn read_blocks(world: &Path) -> Result<Vec<Block>> {
+    if world.is_dir() && world.join("region").is_dir() {
+        bail!(
+            "save Minecraft detectado em {} (region/*.mca), mas o leitor Anvil ainda não está habilitado nesta versão; use blocks.json/blocks.csv para o smoke test ou atualize para uma versão com suporte Anvil",
+            world.display()
+        );
+    }
+    if world.is_file()
+        && world
+            .extension()
+            .is_some_and(|extension| extension == "mca")
+    {
+        bail!(
+            "arquivo Anvil detectado em {}; o leitor .mca ainda não está habilitado nesta versão",
+            world.display()
+        );
+    }
     let json_path = if world.is_file() {
         world.to_path_buf()
     } else {

@@ -27,6 +27,7 @@ assets = [
     ["target/release/modmator", "usr/bin/", "755"],
     ["README.md", "usr/share/doc/modmator/", "644"],
     ["LICENSE", "usr/share/doc/modmator/", "644"],
+    ["assets/modmator-icon.png", "usr/share/icons/hicolor/256x256/apps/modmator.png", "644"],
 ]
 
 [package.metadata.generate-rpm]

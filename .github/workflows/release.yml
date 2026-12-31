@@ -34,6 +34,7 @@ jobs:
           version="${GITHUB_REF_NAME}"
           mkdir -p AppDir/usr/bin
           cp "target/release/${APP}" AppDir/usr/bin/
+          cp assets/modmator-icon.png AppDir/modmator.png
           cat > AppDir/AppRun <<'EOF'
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "$0")")"
@@ -46,6 +47,7 @@ jobs:
           Name=ModMator
           Comment=Importador offline de blocos de mods para Mine-imator
           Exec=modmator
+          Icon=modmator
           Terminal=true
           Categories=Utility;Development;
           EOF

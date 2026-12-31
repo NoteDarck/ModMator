@@ -27,6 +27,20 @@ cargo run -- scan \
 
 A primeira versão aceita `blocks.json` (lista de objetos `{id,state,x,y,z}`) ou `blocks.csv` (`id,x,y,z`) dentro de `--world`. Isso permite validar o pipeline sem depender de uma versão específica do formato Anvil; o adaptador `.mca`/`.litematic` fica isolado na camada de entrada. Blocos sem blockstate encontrado recebem `modmator:missing_proxy` e são listados em `missing_models.json` sem interromper a execução.
 
+### CachyOS/Linux: nada aparece ao executar
+
+Não abra o binário pelo gerenciador de arquivos, pois a janela de terminal pode fechar imediatamente. Execute pelo terminal para ver os diagnósticos:
+
+```bash
+./modmator --help
+./modmator scan --world ./teste/world --mods ./teste/mods \
+  --min=-20,60,-20 --max=20,80,20 \
+  --base-project ./teste/cena_base.miproject \
+  --output ./teste/cena_mobiliada.miproject
+```
+
+O save real do Minecraft contém `region/*.mca`. A versão atual informa claramente que esse formato ainda não está habilitado; para testar o pipeline disponível, crie `blocks.json` dentro de `--world` ou use `blocks.csv`. Se aparecer `permission denied`, rode `chmod +x modmator`; se aparecer `projeto base não existe`, corrija o caminho de `--base-project`.
+
 Consulte `modmator.toml.example` para classificar prefixos interativos.
 
 ## Desenvolvimento
