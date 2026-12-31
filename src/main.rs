@@ -1,0 +1,356 @@
+use anyhow::{bail, Context, Result};
+use clap::{Parser, Subcommand};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+use walkdir::WalkDir;
+use zip::ZipArchive;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "modmator",
+    version,
+    about = "Importa blocos de mods para projetos Mine-imator sem modificar o Mine-imator"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand, Debug)]
+enum Commands {
+    Scan {
+        #[arg(long)]
+        world: PathBuf,
+        #[arg(long)]
+        mods: PathBuf,
+        #[arg(long, value_parser = parse_point)]
+        min: Point,
+        #[arg(long, value_parser = parse_point)]
+        max: Point,
+        #[arg(long)]
+        base_project: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long, default_value = "modmator.toml")]
+        config: PathBuf,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
+struct Point {
+    x: i32,
+    y: i32,
+    z: i32,
+}
+fn parse_point(s: &str) -> Result<Point, String> {
+    let values: Vec<i32> = s
+        .split(',')
+        .map(|v| {
+            v.trim()
+                .parse()
+                .map_err(|_| format!("coordenada inválida: {v}"))
+        })
+        .collect::<Result<_, _>>()?;
+    if values.len() != 3 {
+        return Err("use x,y,z".into());
+    }
+    Ok(Point {
+        x: values[0],
+        y: values[1],
+        z: values[2],
+    })
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Block {
+    id: String,
+    #[serde(default)]
+    state: BTreeMap<String, String>,
+    x: i32,
+    y: i32,
+    z: i32,
+}
+#[derive(Debug, Deserialize, Default)]
+struct Config {
+    #[serde(default)]
+    interactive: Vec<String>,
+    #[serde(default)]
+    merge_region: Option<u32>,
+}
+#[derive(Debug, Serialize)]
+struct MissingReport {
+    missing_models: Vec<MissingEntry>,
+}
+#[derive(Debug, Serialize)]
+struct MissingEntry {
+    id: String,
+    count: usize,
+    coordinates: Vec<Point>,
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        Commands::Scan {
+            world,
+            mods,
+            min,
+            max,
+            base_project,
+            output,
+            config,
+        } => scan(world, mods, min, max, base_project, output, config),
+    }
+}
+
+fn scan(
+    world: PathBuf,
+    mods: PathBuf,
+    min: Point,
+    max: Point,
+    base: PathBuf,
+    output: PathBuf,
+    config_path: PathBuf,
+) -> Result<()> {
+    let config = load_config(&config_path)?;
+    let blocks = read_blocks(&world)
+        .context("não foi possível ler os blocos do mundo")?
+        .into_iter()
+        .filter(|b| in_bounds(b, min, max))
+        .collect::<Vec<_>>();
+    let cache_dir = world
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join(".modmator_cache");
+    fs::create_dir_all(&cache_dir)?;
+    let jars = find_jars(&mods)?;
+    let resolved: Vec<(Block, Option<Asset>)> = blocks
+        .par_iter()
+        .map(|block| {
+            let asset = resolve_asset(block, &jars, &cache_dir).ok().flatten();
+            (block.clone(), asset)
+        })
+        .collect();
+    let mut missing: BTreeMap<String, Vec<Point>> = BTreeMap::new();
+    for (block, asset) in &resolved {
+        if asset.is_none() {
+            missing.entry(block.id.clone()).or_default().push(Point {
+                x: block.x,
+                y: block.y,
+                z: block.z,
+            });
+        }
+    }
+    let mut project: Value = serde_json::from_slice(
+        &fs::read(&base).with_context(|| format!("abrindo projeto base {}", base.display()))?,
+    )
+    .context("o projeto base não é JSON válido")?;
+    inject(&mut project, &resolved, min, &config)?;
+    fs::write(&output, serde_json::to_vec_pretty(&project)?)?;
+    let report = MissingReport {
+        missing_models: missing
+            .into_iter()
+            .map(|(id, coordinates)| MissingEntry {
+                id,
+                count: coordinates.len(),
+                coordinates,
+            })
+            .collect(),
+    };
+    let report_path = output
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join("missing_models.json");
+    fs::write(&report_path, serde_json::to_vec_pretty(&report)?)?;
+    eprintln!(
+        "ModMator: {} blocos processados, relatório: {}",
+        resolved.len(),
+        report_path.display()
+    );
+    Ok(())
+}
+
+fn load_config(path: &Path) -> Result<Config> {
+    if !path.exists() {
+        return Ok(Config::default());
+    }
+    Ok(toml::from_str(&fs::read_to_string(path)?)?)
+}
+fn in_bounds(b: &Block, min: Point, max: Point) -> bool {
+    b.x >= min.x.min(max.x)
+        && b.x <= min.x.max(max.x)
+        && b.y >= min.y.min(max.y)
+        && b.y <= min.y.max(max.y)
+        && b.z >= min.z.min(max.z)
+        && b.z <= min.z.max(max.z)
+}
+
+fn read_blocks(world: &Path) -> Result<Vec<Block>> {
+    let json_path = if world.is_file() {
+        world.to_path_buf()
+    } else {
+        world.join("blocks.json")
+    };
+    if json_path.exists() {
+        return Ok(serde_json::from_slice(&fs::read(json_path)?)?);
+    }
+    let csv_path = if world.is_file() {
+        world.to_path_buf()
+    } else {
+        world.join("blocks.csv")
+    };
+    if csv_path.exists() {
+        return read_csv(&csv_path);
+    }
+    bail!("entrada não encontrada: esperado blocks.json ou blocks.csv em {} (adaptadores .mca/.litematic serão adicionados em versões futuras)", world.display())
+}
+fn read_csv(path: &Path) -> Result<Vec<Block>> {
+    fs::read_to_string(path)?
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .map(|(n, line)| {
+            let p: Vec<&str> = line.split(',').map(str::trim).collect();
+            if p.len() < 4 {
+                bail!("linha {} inválida em {}", n + 1, path.display());
+            }
+            Ok(Block {
+                id: p[0].to_string(),
+                x: p[1].parse()?,
+                y: p[2].parse()?,
+                z: p[3].parse()?,
+                state: BTreeMap::new(),
+            })
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug)]
+struct Asset {
+    model: String,
+    texture: Option<String>,
+}
+fn find_jars(mods: &Path) -> Result<Vec<PathBuf>> {
+    Ok(WalkDir::new(mods)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path().to_path_buf())
+        .filter(|p| p.extension().is_some_and(|x| x == "jar"))
+        .collect())
+}
+fn resolve_asset(block: &Block, jars: &[PathBuf], cache: &Path) -> Result<Option<Asset>> {
+    let (modid, name) = block
+        .id
+        .split_once(':')
+        .unwrap_or(("minecraft", block.id.as_str()));
+    let cache_file = cache.join(modid).join(format!("{name}.mimodel"));
+    if cache_file.exists() {
+        return Ok(Some(Asset {
+            model: fs::read_to_string(cache_file)?,
+            texture: None,
+        }));
+    }
+    for jar in jars {
+        let file = fs::File::open(jar)?;
+        let mut zip = ZipArchive::new(file)?;
+        let path = format!("assets/{modid}/blockstates/{name}.json");
+        if let Ok(mut entry) = zip.by_name(&path) {
+            let mut raw = String::new();
+            std::io::Read::read_to_string(&mut entry, &mut raw)?;
+            let model =
+                json!({"source": block.id, "blockstate": serde_json::from_str::<Value>(&raw)?})
+                    .to_string();
+            fs::create_dir_all(cache_file.parent().unwrap())?;
+            fs::write(&cache_file, &model)?;
+            return Ok(Some(Asset {
+                model,
+                texture: None,
+            }));
+        };
+    }
+    Ok(None)
+}
+
+fn inject(
+    project: &mut Value,
+    resolved: &[(Block, Option<Asset>)],
+    origin: Point,
+    config: &Config,
+) -> Result<()> {
+    let root = project
+        .as_object_mut()
+        .ok_or_else(|| anyhow::anyhow!("projeto base precisa ser um objeto JSON"))?;
+    let nodes = root
+        .entry("modmator")
+        .or_insert_with(|| json!({"static": [], "interactive": []}));
+    let groups = nodes.as_object_mut().unwrap();
+    for (block, asset) in resolved {
+        let interactive = config
+            .interactive
+            .iter()
+            .any(|prefix| block.id.starts_with(prefix));
+        let item = json!({"id": block.id, "position": [block.x - origin.x, block.y - origin.y, block.z - origin.z], "state": block.state, "model": asset.as_ref().map(|a| a.model.clone()).unwrap_or_else(|| "modmator:missing_proxy".into())});
+        groups
+            .entry(if interactive { "interactive" } else { "static" })
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .unwrap()
+            .push(item);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn parses_point() {
+        assert_eq!(
+            parse_point("-1, 2, 3").unwrap(),
+            Point { x: -1, y: 2, z: 3 }
+        );
+    }
+    #[test]
+    fn bounds_are_inclusive() {
+        let b = Block {
+            id: "a:b".into(),
+            state: BTreeMap::new(),
+            x: 1,
+            y: 2,
+            z: 3,
+        };
+        assert!(in_bounds(
+            &b,
+            Point { x: 1, y: 2, z: 3 },
+            Point { x: 1, y: 2, z: 3 }
+        ));
+    }
+    #[test]
+    fn injects_groups() {
+        let mut v = json!({"version": 1});
+        let b = Block {
+            id: "m:chair".into(),
+            state: BTreeMap::new(),
+            x: 2,
+            y: 3,
+            z: 4,
+        };
+        inject(
+            &mut v,
+            &[(b, None)],
+            Point { x: 0, y: 0, z: 0 },
+            &Config::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            v["modmator"]["static"][0]["model"],
+            "modmator:missing_proxy"
+        );
+    }
+}

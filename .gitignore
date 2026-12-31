@@ -1,0 +1,4 @@
+/target/
+.modmator_cache/
+missing_models.json
+*.miproject
