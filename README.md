@@ -4,14 +4,14 @@ CLI offline em Rust para preparar blocos de mods Minecraft em projetos JSON do M
 
 ## Instalação
 
-Os binários prontos são publicados na página de [Releases](https://github.com/NoteDarck/ModMator/releases) para Windows 64-bit, Linux 64-bit, macOS Intel e macOS Apple Silicon:
+Os instaladores prontos são publicados na página de [Releases](https://github.com/NoteDarck/ModMator/releases) para Windows 64-bit, Linux 64-bit, macOS Intel e macOS Apple Silicon:
 
-- Windows: `modmator-vX.Y.Z-windows-x86_64.zip`
-- Linux: `modmator-vX.Y.Z-linux-x86_64.tar.gz`
-- macOS Intel: `modmator-vX.Y.Z-macos-x86_64.tar.gz`
-- macOS Apple Silicon: `modmator-vX.Y.Z-macos-aarch64.tar.gz`
+- Windows: instalador `.msi` e pacote `.zip`;
+- Linux: `.deb`, `.rpm`, `.AppImage` e `.tar.gz`;
+- macOS Intel: `.pkg`, `.dmg` e `.tar.gz`;
+- macOS Apple Silicon: `.pkg`, `.dmg` e `.tar.gz`.
 
-No Linux e no macOS, extraia o arquivo e torne o binário executável com `chmod +x modmator`. No Windows, extraia o `.zip` e execute `modmator.exe` no PowerShell.
+No Windows, prefira o instalador `.msi`. Em distribuições Debian/Ubuntu use o `.deb`; em Fedora/RHEL use o `.rpm`. O `.AppImage` não exige instalação. No macOS, abra o `.pkg` para instalar ou o `.dmg` para executar/distribuir.
 
 ## Uso
 
@@ -36,4 +36,4 @@ cargo test
 cargo run -- scan --help
 ```
 
-A publicação é automatizada pelo workflow `.github/workflows/release.yml` sempre que uma tag no formato `vX.Y.Z` é enviada ao GitHub.
+A publicação é automatizada pelo workflow `.github/workflows/release.yml` sempre que uma tag no formato `vX.Y.Z` é enviada ao GitHub. O workflow usa empacotadores nativos de cada sistema, em vez de apenas renomear archives.

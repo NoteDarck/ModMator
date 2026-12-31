@@ -17,3 +17,21 @@ zip = "2"
 
 [dev-dependencies]
 tempfile = "3"
+
+[package.metadata.deb]
+maintainer = "NoteDarck"
+copyright = "Copyright 2026 NoteDarck"
+section = "utils"
+priority = "optional"
+assets = [
+    ["target/release/modmator", "usr/bin/", "755"],
+    ["README.md", "usr/share/doc/modmator/", "644"],
+    ["LICENSE", "usr/share/doc/modmator/", "644"],
+]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/modmator", dest = "/usr/bin/modmator", mode = "0755" },
+    { source = "README.md", dest = "/usr/share/doc/modmator/README.md", mode = "0644" },
+    { source = "LICENSE", dest = "/usr/share/doc/modmator/LICENSE", mode = "0644" },
+]
