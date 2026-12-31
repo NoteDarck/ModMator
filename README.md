@@ -15,6 +15,18 @@ No Windows, prefira o instalador `.msi`. Em distribuições Debian/Ubuntu use o 
 
 ## Uso
 
+### Interface gráfica
+
+Para abrir a interface desktop no CachyOS/Linux, execute:
+
+```bash
+./modmator gui
+```
+
+A janela permite escolher a pasta do mundo, a pasta `mods/`, o projeto base, o arquivo de saída, a configuração e os limites mínimo/máximo. O botão **Executar importação** roda o processamento em segundo plano e exibe o log e os erros na própria janela.
+
+### Linha de comando
+
 ```bash
 cargo run -- scan \
   --world ./meu_mundo \

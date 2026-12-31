@@ -11,6 +11,7 @@ use std::{
 use walkdir::WalkDir;
 use zip::ZipArchive;
 
+mod gui;
 mod sanitize;
 
 #[derive(Parser, Debug)]
@@ -26,6 +27,8 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
+    /// Abre a interface gráfica desktop.
+    Gui,
     Scan {
         #[arg(long)]
         world: PathBuf,
@@ -99,6 +102,8 @@ struct MissingEntry {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Commands::Gui => gui::run()
+            .map_err(|error| anyhow::anyhow!("falha ao iniciar a interface gráfica: {error}")),
         Commands::Scan {
             world,
             mods,
