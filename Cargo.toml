@@ -2,21 +2,20 @@
 name = "modmator"
 version = "0.3.0"
 edition = "2021"
-description = "Offline Minecraft mod asset importer for Mine-imator projects"
+description = "Offline Minecraft world region exporter for Mine-imator scenery"
 license = "Apache-2.0"
 
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 eframe = "0.29"
+flate2 = "1"
 fastanvil = "0.32"
 fastnbt = "2"
 image = { version = "0.25", default-features = false, features = ["png"] }
-rayon = "1"
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-toml = "0.8"
 walkdir = "2"
 zip = "2"
 
@@ -36,9 +35,6 @@ assets = [
     ["assets/modmator-icon.png", "usr/share/icons/hicolor/256x256/apps/modmator.png", "644"],
     ["README.md", "usr/share/doc/modmator/", "644"],
     ["GUIA.md", "usr/share/doc/modmator/", "644"],
-    ["docs/tela-importar.png", "usr/share/doc/modmator/docs/", "644"],
-    ["docs/tela-visualizador.png", "usr/share/doc/modmator/docs/", "644"],
-    ["docs/tela-visualizador-mundo.png", "usr/share/doc/modmator/docs/", "644"],
     ["LICENSE", "usr/share/doc/modmator/", "644"],
 ]
 
@@ -49,8 +45,5 @@ assets = [
     { source = "assets/modmator-icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/modmator.png", mode = "0644" },
     { source = "README.md", dest = "/usr/share/doc/modmator/README.md", mode = "0644" },
     { source = "GUIA.md", dest = "/usr/share/doc/modmator/GUIA.md", mode = "0644" },
-    { source = "docs/tela-importar.png", dest = "/usr/share/doc/modmator/docs/tela-importar.png", mode = "0644" },
-    { source = "docs/tela-visualizador.png", dest = "/usr/share/doc/modmator/docs/tela-visualizador.png", mode = "0644" },
-    { source = "docs/tela-visualizador-mundo.png", dest = "/usr/share/doc/modmator/docs/tela-visualizador-mundo.png", mode = "0644" },
     { source = "LICENSE", dest = "/usr/share/doc/modmator/LICENSE", mode = "0644" },
 ]

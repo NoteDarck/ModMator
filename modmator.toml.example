@@ -1,4 +1,0 @@
-# Prefixos de blocos que devem ser mantidos como instâncias individuais.
-interactive = ["create:", "immersive:"]
-# Reservado para a próxima etapa de agrupamento espacial.
-# merge_region = 16

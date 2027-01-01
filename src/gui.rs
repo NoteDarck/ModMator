@@ -190,9 +190,7 @@ struct GuiApp {
     mods: String,
     min: String,
     max: String,
-    base_project: String,
     output: String,
-    config: String,
     log: String,
     phase: Phase,
     progress: f32,
@@ -206,6 +204,7 @@ struct GuiApp {
     preview_notice: Option<String>,
     terrain: Option<Terrain>,
     camera: Camera,
+    selection_anchor: Option<egui::Pos2>,
 }
 
 enum RunResult {
@@ -246,7 +245,6 @@ impl GuiApp {
             ("mods", self.mods.trim()),
             ("mínimo", self.min.trim()),
             ("máximo", self.max.trim()),
-            ("projeto base", self.base_project.trim()),
             ("saída", self.output.trim()),
         ];
         if let Some((name, _)) = fields.iter().find(|(_, value)| value.is_empty()) {
@@ -264,18 +262,14 @@ impl GuiApp {
                 return;
             }
         };
-        let mut args = vec![
+        let args = vec![
             "scan".to_string(),
             format!("--world={}", self.world.trim()),
             format!("--mods={}", self.mods.trim()),
             format!("--min={}", self.min.trim()),
             format!("--max={}", self.max.trim()),
-            format!("--base-project={}", self.base_project.trim()),
             format!("--output={}", self.output.trim()),
         ];
-        if !self.config.trim().is_empty() {
-            args.push(format!("--config={}", self.config.trim()));
-        }
         let (tx, rx) = mpsc::channel();
         self.result_rx = Some(rx);
         self.phase = Phase::Running;
@@ -629,6 +623,9 @@ impl GuiApp {
                     );
                 }
             }
+            if self.terrain.is_some() {
+                self.selection_map(ui);
+            }
             ui.add_space(4.0);
 
             let height = (ui.available_height() - 4.0).max(220.0);
@@ -669,6 +666,160 @@ impl GuiApp {
                 );
             }
         });
+    }
+
+    fn selection_map(&mut self, ui: &mut egui::Ui) {
+        let Ok(first) = crate::parse_point(self.min.trim()) else {
+            return;
+        };
+        let Ok(second) = crate::parse_point(self.max.trim()) else {
+            return;
+        };
+        let low = crate::Point {
+            x: first.x.min(second.x),
+            y: first.y.min(second.y),
+            z: first.z.min(second.z),
+        };
+        let high = crate::Point {
+            x: first.x.max(second.x),
+            y: first.y.max(second.y),
+            z: first.z.max(second.z),
+        };
+        let span_x = (high.x - low.x + 1).max(1) as f32;
+        let span_z = (high.z - low.z + 1).max(1) as f32;
+        ui.label(
+            RichText::new("Mapa superior — arraste entre dois cantos para escolher a área; a altura Y permanece igual.")
+                .size(12.0)
+                .color(MUTED),
+        );
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), 210.0),
+            egui::Sense::click_and_drag(),
+        );
+        let aspect = span_x / span_z;
+        let available = rect.shrink(8.0);
+        let map_size = if aspect > available.width() / available.height() {
+            egui::vec2(available.width(), available.width() / aspect)
+        } else {
+            egui::vec2(available.height() * aspect, available.height())
+        };
+        let map_rect = egui::Rect::from_center_size(available.center(), map_size);
+        let painter = ui.painter_at(rect);
+        painter.rect(
+            rect,
+            egui::Rounding::same(8.0),
+            Color32::from_rgb(10, 14, 19),
+            Stroke::new(1.0_f32, CARD_BORDER),
+        );
+        painter.rect_filled(
+            map_rect,
+            egui::Rounding::same(2.0),
+            Color32::from_rgb(13, 21, 27),
+        );
+
+        if let Some(terrain) = &self.terrain {
+            for face in terrain
+                .faces
+                .iter()
+                .filter(|face| face.normal[1] > 0.9)
+                .take(60_000)
+            {
+                let min_x = face
+                    .quad
+                    .iter()
+                    .map(|point| point[0])
+                    .fold(f32::INFINITY, f32::min);
+                let max_x = face
+                    .quad
+                    .iter()
+                    .map(|point| point[0])
+                    .fold(f32::NEG_INFINITY, f32::max);
+                let min_z = face
+                    .quad
+                    .iter()
+                    .map(|point| point[2])
+                    .fold(f32::INFINITY, f32::min);
+                let max_z = face
+                    .quad
+                    .iter()
+                    .map(|point| point[2])
+                    .fold(f32::NEG_INFINITY, f32::max);
+                let map_x =
+                    |x: f32| map_rect.left() + (x - low.x as f32) / span_x * map_rect.width();
+                let map_z =
+                    |z: f32| map_rect.top() + (z - low.z as f32) / span_z * map_rect.height();
+                let block_rect = egui::Rect::from_min_max(
+                    egui::pos2(map_x(min_x), map_z(min_z)),
+                    egui::pos2(map_x(max_x), map_z(max_z)),
+                );
+                let color = Color32::from_rgb(
+                    (face.color[0].clamp(0.0, 1.0) * 255.0) as u8,
+                    (face.color[1].clamp(0.0, 1.0) * 255.0) as u8,
+                    (face.color[2].clamp(0.0, 1.0) * 255.0) as u8,
+                );
+                painter.rect_filled(block_rect, egui::Rounding::ZERO, color);
+            }
+        }
+
+        if response.drag_started() {
+            self.selection_anchor = response.interact_pointer_pos();
+        }
+        let drag_end = response
+            .drag_stopped()
+            .then(|| response.interact_pointer_pos())
+            .flatten();
+        if let (Some(anchor), Some(pointer)) =
+            (self.selection_anchor, response.interact_pointer_pos())
+        {
+            if response.dragged() || drag_end.is_some() {
+                let selection = egui::Rect::from_two_pos(anchor, pointer).intersect(map_rect);
+                painter.rect_filled(
+                    selection,
+                    egui::Rounding::ZERO,
+                    Color32::from_rgba_unmultiplied(63, 185, 128, 45),
+                );
+                painter.rect_stroke(
+                    selection,
+                    egui::Rounding::ZERO,
+                    Stroke::new(2.0_f32, ACCENT),
+                );
+            }
+        }
+        if let (Some(anchor), Some(pointer)) = (self.selection_anchor, drag_end) {
+            if anchor.distance(pointer) >= 6.0 {
+                let world_at = |point: egui::Pos2| crate::Point {
+                    x: low.x
+                        + (((point.x.clamp(map_rect.left(), map_rect.right()) - map_rect.left())
+                            / map_rect.width())
+                            * (span_x - 1.0))
+                            .round() as i32,
+                    y: low.y,
+                    z: low.z
+                        + (((point.y.clamp(map_rect.top(), map_rect.bottom()) - map_rect.top())
+                            / map_rect.height())
+                            * (span_z - 1.0))
+                            .round() as i32,
+                };
+                let a = world_at(anchor);
+                let b = world_at(pointer);
+                let new_min = crate::Point {
+                    x: a.x.min(b.x),
+                    y: low.y,
+                    z: a.z.min(b.z),
+                };
+                let new_max = crate::Point {
+                    x: a.x.max(b.x),
+                    y: high.y,
+                    z: a.z.max(b.z),
+                };
+                self.min = format!("{},{},{}", new_min.x, new_min.y, new_min.z);
+                self.max = format!("{},{},{}", new_max.x, new_max.y, new_max.z);
+                self.selection_anchor = None;
+                self.start_preview();
+            }
+        } else if response.drag_stopped() {
+            self.selection_anchor = None;
+        }
     }
 
     fn card<R>(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
@@ -776,7 +927,7 @@ impl GuiApp {
                 );
                 ui.label(
                     RichText::new(
-                        "Blocos de mods do Minecraft para projetos do Mine-imator · F11 tela cheia",
+                        "Selecione um recorte e exporte cenário para Mine-imator · F11 tela cheia",
                     )
                     .size(13.5)
                     .color(MUTED),
@@ -812,33 +963,13 @@ impl GuiApp {
             );
             Self::field_row(
                 ui,
-                "Projeto base",
-                "Arquivo .miproject ou .json do Mine-imator",
-                &mut self.base_project,
-                "Abrir",
-                false,
-                false,
-                &[("Projeto Mine-imator", &["miproject", "json"])],
-            );
-            Self::field_row(
-                ui,
                 "Saída",
-                "Arquivo .miproject que será gravado",
+                "Cenário .schematic que o Mine-imator abre como Scenery",
                 &mut self.output,
                 "Salvar como",
                 false,
                 true,
-                &[("Projeto Mine-imator", &["miproject", "json"])],
-            );
-            Self::field_row(
-                ui,
-                "Configuração",
-                "Opcional: arquivo modmator.toml",
-                &mut self.config,
-                "Abrir",
-                false,
-                false,
-                &[("TOML", &["toml"])],
+                &[("Mine-imator schematic", &["schematic"])],
             );
         });
     }
@@ -862,9 +993,43 @@ impl GuiApp {
                         .desired_width(140.0),
                 );
             });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Tamanho rápido:").color(MUTED));
+                for (label, width, height, depth) in [
+                    ("Pequeno 50×20×50", 50, 20, 50),
+                    ("Médio 200×30×200", 200, 30, 200),
+                    ("Grande 400×50×400", 400, 50, 400),
+                ] {
+                    if ui.button(label).clicked() {
+                        let min = crate::parse_point(self.min.trim()).ok();
+                        let max = crate::parse_point(self.max.trim()).ok();
+                        let center = match (min, max) {
+                            (Some(min), Some(max)) => crate::Point {
+                                x: (min.x + max.x) / 2,
+                                y: (min.y + max.y) / 2,
+                                z: (min.z + max.z) / 2,
+                            },
+                            (Some(point), None) | (None, Some(point)) => point,
+                            (None, None) => crate::Point { x: 0, y: 64, z: 0 },
+                        };
+                        let lower = crate::Point {
+                            x: center.x - width / 2,
+                            y: center.y - height / 2,
+                            z: center.z - depth / 2,
+                        };
+                        let upper = crate::Point {
+                            x: lower.x + width - 1,
+                            y: lower.y + height - 1,
+                            z: lower.z + depth - 1,
+                        };
+                        self.min = format!("{},{},{}", lower.x, lower.y, lower.z);
+                        self.max = format!("{},{},{}", upper.x, upper.y, upper.z);
+                    }
+                }
+            });
             ui.label(
                 RichText::new(
-                    "Aceita saves do Minecraft com region/*.mca ou entradas blocks.json / blocks.csv.",
+                    "A seleção é o volume entre os dois cantos; ajuste as coordenadas e confira no Visualizador antes de exportar.",
                 )
                 .size(12.0)
                 .color(MUTED),
