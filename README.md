@@ -4,14 +4,30 @@ CLI offline em Rust para preparar blocos de mods Minecraft em projetos JSON do M
 
 ## Instalação
 
-Os instaladores prontos são publicados na página de [Releases](https://github.com/NoteDarck/ModMator/releases) para Windows 64-bit, Linux 64-bit, macOS Intel e macOS Apple Silicon:
+Os instaladores prontos são publicados na página de [Releases](https://github.com/NoteDarck/ModMator/releases) para Windows 64-bit, Linux 64-bit, macOS Intel e macOS Apple Silicon. Todos seguem o mesmo padrão: o programa fica numa pasta `modmator` (ou `ModMator.app` no macOS), com atalho no menu quando o sistema tem menu.
 
-- Windows: instalador `.msi` e pacote `.zip`;
-- Linux: `.deb`, `.rpm`, `.AppImage` e `.tar.gz`;
-- macOS Intel: `.pkg`, `.dmg` e `.tar.gz`;
-- macOS Apple Silicon: `.pkg`, `.dmg` e `.tar.gz`.
+| Sistema | Arquivo | Onde fica depois de instalar |
+| --- | --- | --- |
+| Windows | `.msi` | `C:\Program Files\modmator\modmator.exe` e atalho no Menu Iniciar |
+| Windows | `.zip` | pasta `modmator/` (execute `modmator.exe` de dentro dela) |
+| Linux | `.deb` ou `.rpm` | `/usr/bin/modmator`, atalho no menu de aplicativos, ícone e documentação em `/usr/share/doc/modmator` |
+| Linux | `.AppImage` | arquivo único, sem instalação; o atalho e o ícone vão no próprio pacote |
+| Linux | `.tar.gz` | pasta `modmator/`; rode `./install.sh` dentro dela (veja abaixo) |
+| macOS | `.pkg` | `ModMator.app` em `/Applications` |
+| macOS | `.dmg` | arraste `ModMator.app` para a pasta Aplicativos |
+| macOS | `.tar.gz` | pasta `ModMator.app` |
 
-No Windows, prefira o instalador `.msi`. Em distribuições Debian/Ubuntu use o `.deb`; em Fedora/RHEL use o `.rpm`. O `.AppImage` não exige instalação. No macOS, abra o `.pkg` para instalar ou o `.dmg` para executar/distribuir.
+No Windows, prefira o instalador `.msi`. Em Debian/Ubuntu use o `.deb`; em Fedora/RHEL o `.rpm`; em Arch/CachyOS use o `.tar.gz` com `./install.sh` ou o `.AppImage`. No macOS, abra o `.pkg` para instalar ou o `.dmg` para arrastar o aplicativo.
+
+O pacote `.tar.gz` do Linux traz um script de instalação que usa os mesmos caminhos do `.deb`/`.rpm`:
+
+```bash
+tar -xzf modmator-v0.2.4-linux-x86_64.tar.gz
+cd modmator
+./install.sh            # instala só para o usuário em ~/.local (bin, atalho, ícone e docs)
+./install.sh --system   # instala para todos em /usr/local (pede sudo se necessário)
+./install.sh --uninstall  # remove os arquivos instalados
+```
 
 ## Uso
 
@@ -20,8 +36,8 @@ No Windows, prefira o instalador `.msi`. Em distribuições Debian/Ubuntu use o 
 Para abrir a interface desktop no CachyOS/Linux, execute `./modmator` sem argumentos (ou `./modmator gui`). O `.AppImage` também abre a janela direto ao ser executado:
 
 ```bash
-chmod +x modmator-v0.2.3-linux-x86_64.AppImage
-./modmator-v0.2.3-linux-x86_64.AppImage
+chmod +x modmator-v0.2.4-linux-x86_64.AppImage
+./modmator-v0.2.4-linux-x86_64.AppImage
 ```
 
 A janela permite escolher a pasta do mundo, a pasta `mods/`, o projeto base, o arquivo de saída, a configuração e os limites mínimo/máximo. O botão **Executar importação** roda o processamento em segundo plano e exibe o log, os erros e uma barra de progresso na própria janela.
@@ -63,4 +79,6 @@ cargo test
 cargo run -- scan --help
 ```
 
-A publicação é automatizada pelo workflow `.github/workflows/release.yml` sempre que uma tag no formato `vX.Y.Z` é enviada ao GitHub. O workflow usa empacotadores nativos de cada sistema, em vez de apenas renomear archives.
+A interface usa as fontes Inter e JetBrains Mono embutidas no binário (licenças SIL OFL em `assets/fonts/`). Os atalhos e o ícone ficam em `packaging/`: o mesmo `packaging/modmator.desktop` é usado pelo `.deb`, pelo `.rpm` e pelo `.AppImage`, e o `wix/main.wxs` monta o `.msi` com o atalho do Menu Iniciar.
+
+A publicação é automatizada pelo workflow `.github/workflows/release.yml` sempre que uma tag no formato `vX.Y.Z` é enviada ao GitHub. O workflow usa empacotadores nativos de cada sistema, em vez de apenas renomear archives, e assume a versão de `Cargo.toml` (altere `version` no `Cargo.toml` e crie a tag `vX.Y.Z` correspondente).

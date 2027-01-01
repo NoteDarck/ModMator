@@ -2210,13 +2210,14 @@ dependencies = [
 
 [[package]]
 name = "modmator"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "clap",
  "eframe",
  "fastanvil",
  "fastnbt",
+ "image 0.25.10",
  "rayon",
  "rfd",
  "serde",

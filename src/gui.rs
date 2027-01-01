@@ -1,9 +1,150 @@
-use eframe::egui;
+use eframe::egui::{self, Color32, FontFamily, FontId, RichText, Stroke, TextStyle};
 use rfd::FileDialog;
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::Arc;
 use std::thread;
+
+// Paleta escura com um verde de destaque, usada em todas as caixas da janela.
+const BG: Color32 = Color32::from_rgb(13, 17, 23);
+const CARD: Color32 = Color32::from_rgb(21, 28, 37);
+const CARD_BORDER: Color32 = Color32::from_rgb(44, 57, 73);
+const INPUT_BG: Color32 = Color32::from_rgb(10, 14, 19);
+const LOG_BG: Color32 = Color32::from_rgb(8, 12, 16);
+const TEXT: Color32 = Color32::from_rgb(230, 237, 243);
+const MUTED: Color32 = Color32::from_rgb(148, 163, 184);
+const SUBTLE: Color32 = Color32::from_rgb(104, 120, 139);
+const ACCENT: Color32 = Color32::from_rgb(63, 185, 128);
+const ACCENT_ACTIVE: Color32 = Color32::from_rgb(48, 160, 110);
+const ON_ACCENT: Color32 = Color32::from_rgb(8, 17, 13);
+const OK: Color32 = Color32::from_rgb(74, 222, 128);
+const ERROR: Color32 = Color32::from_rgb(248, 113, 113);
+const WARN: Color32 = Color32::from_rgb(251, 191, 36);
+
+fn semibold() -> FontFamily {
+    FontFamily::Name("semibold".into())
+}
+
+fn body_font() -> FontId {
+    FontId::new(14.5, FontFamily::Proportional)
+}
+
+fn mono_font() -> FontId {
+    FontId::new(12.5, FontFamily::Monospace)
+}
+
+fn configure_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "Inter".to_owned(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-Regular.ttf")),
+    );
+    fonts.font_data.insert(
+        "Inter SemiBold".to_owned(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")),
+    );
+    fonts.font_data.insert(
+        "JetBrains Mono".to_owned(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf")),
+    );
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .insert(0, "Inter".to_owned());
+    fonts
+        .families
+        .entry(FontFamily::Monospace)
+        .or_default()
+        .insert(0, "JetBrains Mono".to_owned());
+    fonts.families.insert(
+        semibold(),
+        vec!["Inter SemiBold".to_owned(), "Inter".to_owned()],
+    );
+    ctx.set_fonts(fonts);
+}
+
+fn configure_style(ctx: &egui::Context) {
+    let mut style = (*ctx.style()).clone();
+
+    style.text_styles = [
+        (TextStyle::Heading, FontId::new(26.0, semibold())),
+        (TextStyle::Body, body_font()),
+        (TextStyle::Button, body_font()),
+        (
+            TextStyle::Small,
+            FontId::new(12.0, FontFamily::Proportional),
+        ),
+        (TextStyle::Monospace, mono_font()),
+    ]
+    .into();
+
+    style.spacing.item_spacing = egui::vec2(10.0, 8.0);
+    style.spacing.button_padding = egui::vec2(14.0, 8.0);
+    style.spacing.window_margin = egui::Margin::same(14.0);
+    style.spacing.menu_margin = egui::Margin::same(10.0);
+    style.spacing.indent = 18.0;
+    style.spacing.interact_size = egui::vec2(40.0, 30.0);
+    style.spacing.text_edit_width = 300.0;
+    style.spacing.scroll.floating = false;
+    style.spacing.scroll.bar_width = 10.0;
+
+    let mut visuals = egui::Visuals::dark();
+    visuals.panel_fill = BG;
+    visuals.window_fill = CARD;
+    visuals.window_stroke = Stroke::new(1.0_f32, CARD_BORDER);
+    visuals.window_rounding = egui::Rounding::same(12.0);
+    visuals.menu_rounding = egui::Rounding::same(10.0);
+    visuals.extreme_bg_color = INPUT_BG;
+    visuals.faint_bg_color = Color32::from_rgb(26, 34, 45);
+    visuals.code_bg_color = INPUT_BG;
+    visuals.selection.bg_fill = Color32::from_rgb(30, 74, 58);
+    visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT);
+    visuals.hyperlink_color = ACCENT;
+    visuals.warn_fg_color = WARN;
+    visuals.error_fg_color = ERROR;
+
+    let rounding = egui::Rounding::same(9.0);
+    visuals.widgets.noninteractive.bg_fill = CARD;
+    visuals.widgets.noninteractive.weak_bg_fill = CARD;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, CARD_BORDER);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT);
+    visuals.widgets.noninteractive.rounding = rounding;
+
+    visuals.widgets.inactive.bg_fill = Color32::from_rgb(31, 41, 53);
+    visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(27, 36, 47);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, CARD_BORDER);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
+    visuals.widgets.inactive.rounding = rounding;
+
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(38, 50, 65);
+    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(34, 45, 59);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT);
+    visuals.widgets.hovered.rounding = rounding;
+    visuals.widgets.hovered.expansion = 1.0;
+
+    visuals.widgets.active.bg_fill = Color32::from_rgb(44, 58, 75);
+    visuals.widgets.active.weak_bg_fill = Color32::from_rgb(40, 53, 69);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT_ACTIVE);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, TEXT);
+    visuals.widgets.active.rounding = rounding;
+
+    visuals.widgets.open = visuals.widgets.hovered;
+
+    style.visuals = visuals;
+    ctx.set_style(style);
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Idle,
+    Running,
+    Succeeded,
+    Failed,
+}
 
 #[derive(Default)]
 struct GuiApp {
@@ -15,10 +156,11 @@ struct GuiApp {
     output: String,
     config: String,
     log: String,
-    running: bool,
+    phase: Phase,
     progress: f32,
     progress_label: String,
     result_rx: Option<Receiver<RunResult>>,
+    notice: Option<(String, Color32)>,
 }
 
 enum RunResult {
@@ -50,9 +192,10 @@ impl GuiApp {
     }
 
     fn start_scan(&mut self) {
-        if self.running {
+        if self.phase == Phase::Running {
             return;
         }
+        self.notice = None;
         let fields = [
             ("mundo", self.world.trim()),
             ("mods", self.mods.trim()),
@@ -62,14 +205,17 @@ impl GuiApp {
             ("saída", self.output.trim()),
         ];
         if let Some((name, _)) = fields.iter().find(|(_, value)| value.is_empty()) {
-            self.log = format!("Preencha o campo {name} antes de executar.");
+            self.notice = Some((format!("Preencha o campo {name} antes de executar."), WARN));
             return;
         }
 
         let executable = match std::env::current_exe() {
             Ok(path) => path,
             Err(error) => {
-                self.log = format!("Não foi possível localizar o executável: {error}");
+                self.notice = Some((
+                    format!("Não foi possível localizar o executável: {error}"),
+                    ERROR,
+                ));
                 return;
             }
         };
@@ -94,7 +240,7 @@ impl GuiApp {
         }
         let (tx, rx) = mpsc::channel();
         self.result_rx = Some(rx);
-        self.running = true;
+        self.phase = Phase::Running;
         self.progress = 0.0;
         self.progress_label = "Iniciando...".into();
         self.log = "Executando ModMator...\n".into();
@@ -154,7 +300,7 @@ impl GuiApp {
                 Ok(event) => event,
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.running = false;
+                    self.phase = Phase::Failed;
                     self.log
                         .push_str("\nO processo foi encerrado sem retornar resultado.\n");
                     finished = true;
@@ -181,7 +327,11 @@ impl GuiApp {
                     self.log.push('\n');
                 }
                 RunResult::Finished { success, output } => {
-                    self.running = false;
+                    self.phase = if success {
+                        Phase::Succeeded
+                    } else {
+                        Phase::Failed
+                    };
                     self.log.push_str(&output);
                     self.progress = if success { 1.0 } else { self.progress };
                     self.progress_label = if success {
@@ -204,9 +354,63 @@ impl GuiApp {
         }
     }
 
-    fn path_row(
+    fn card<R>(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+        egui::Frame::none()
+            .fill(CARD)
+            .stroke(Stroke::new(1.0_f32, CARD_BORDER))
+            .rounding(egui::Rounding::same(12.0))
+            .inner_margin(egui::Margin::same(16.0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new(title)
+                        .font(FontId::new(11.5, semibold()))
+                        .color(SUBTLE),
+                );
+                ui.add_space(4.0);
+                add_contents(ui)
+            })
+            .inner
+    }
+
+    fn badge(ui: &mut egui::Ui, text: &str) {
+        let font = FontId::new(12.0, semibold());
+        let galley = ui.painter().layout_no_wrap(text.to_owned(), font, MUTED);
+        let size = galley.size() + egui::vec2(20.0, 8.0);
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        ui.painter().rect(
+            rect,
+            egui::Rounding::same(999.0),
+            Color32::from_rgb(26, 36, 48),
+            Stroke::new(1.0_f32, CARD_BORDER),
+        );
+        ui.painter()
+            .galley(rect.center() - galley.size() / 2.0, galley, MUTED);
+    }
+
+    fn progress_bar(ui: &mut egui::Ui, progress: f32, fill: Color32) {
+        let height = 10.0;
+        let (rect, _) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), height),
+            egui::Sense::hover(),
+        );
+        let rounding = egui::Rounding::same(height / 2.0);
+        ui.painter()
+            .rect(rect, rounding, Color32::from_rgb(34, 46, 60), Stroke::NONE);
+        let progress = progress.clamp(0.0, 1.0);
+        if progress > 0.0 {
+            let filled = egui::Rect::from_min_size(
+                rect.min,
+                egui::vec2((rect.width() * progress).max(height), rect.height()),
+            );
+            ui.painter().rect(filled, rounding, fill, Stroke::NONE);
+        }
+    }
+
+    fn field_row(
         ui: &mut egui::Ui,
         label: &str,
+        hint: &str,
         value: &mut String,
         button: &str,
         folder: bool,
@@ -214,15 +418,278 @@ impl GuiApp {
         filter: &'static [(&'static str, &'static [&'static str])],
     ) {
         ui.horizontal(|ui| {
-            ui.label(label);
-            ui.add(egui::TextEdit::singleline(value).desired_width(430.0));
-            if ui.button(button).clicked() {
-                if folder {
-                    Self::browse_dir(value);
-                } else {
-                    Self::browse_file(value, save, filter);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let clicked = ui
+                    .add(
+                        egui::Button::new(RichText::new(button).color(TEXT))
+                            .min_size(egui::vec2(120.0, 30.0)),
+                    )
+                    .clicked();
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add_sized(
+                        [112.0, 30.0],
+                        egui::Label::new(RichText::new(label).color(MUTED)),
+                    );
+                    let edit_width = (ui.available_width() - 2.0).max(120.0);
+                    ui.add(
+                        egui::TextEdit::singleline(value)
+                            .hint_text(RichText::new(hint).color(SUBTLE))
+                            .font(body_font())
+                            .desired_width(edit_width),
+                    );
+                });
+                if clicked {
+                    if folder {
+                        Self::browse_dir(value);
+                    } else {
+                        Self::browse_file(value, save, filter);
+                    }
                 }
+            });
+        });
+    }
+
+    fn header(ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("ModMator")
+                        .font(FontId::new(28.0, semibold()))
+                        .color(TEXT),
+                );
+                ui.label(
+                    RichText::new("Blocos de mods do Minecraft para projetos do Mine-imator")
+                        .size(13.5)
+                        .color(MUTED),
+                );
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                Self::badge(ui, concat!("v", env!("CARGO_PKG_VERSION")));
+            });
+        });
+    }
+
+    fn inputs_card(&mut self, ui: &mut egui::Ui) {
+        Self::card(ui, "Entradas", |ui| {
+            Self::field_row(
+                ui,
+                "Mundo",
+                "Pasta do save (region/*.mca) ou blocks.json",
+                &mut self.world,
+                "Escolher pasta",
+                true,
+                false,
+                &[],
+            );
+            Self::field_row(
+                ui,
+                "Mods",
+                "Pasta com os arquivos .jar dos mods",
+                &mut self.mods,
+                "Escolher pasta",
+                true,
+                false,
+                &[],
+            );
+            Self::field_row(
+                ui,
+                "Projeto base",
+                "Arquivo .miproject ou .json do Mine-imator",
+                &mut self.base_project,
+                "Abrir",
+                false,
+                false,
+                &[("Projeto Mine-imator", &["miproject", "json"])],
+            );
+            Self::field_row(
+                ui,
+                "Saída",
+                "Arquivo .miproject que será gravado",
+                &mut self.output,
+                "Salvar como",
+                false,
+                true,
+                &[("Projeto Mine-imator", &["miproject", "json"])],
+            );
+            Self::field_row(
+                ui,
+                "Configuração",
+                "Opcional: arquivo modmator.toml",
+                &mut self.config,
+                "Abrir",
+                false,
+                false,
+                &[("TOML", &["toml"])],
+            );
+        });
+    }
+
+    fn limits_card(&mut self, ui: &mut egui::Ui) {
+        Self::card(ui, "Limites do recorte", |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Mínimo (x,y,z)").color(MUTED));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.min)
+                        .hint_text(RichText::new("-20,60,-20").color(SUBTLE))
+                        .font(body_font())
+                        .desired_width(140.0),
+                );
+                ui.add_space(18.0);
+                ui.label(RichText::new("Máximo (x,y,z)").color(MUTED));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.max)
+                        .hint_text(RichText::new("20,80,20").color(SUBTLE))
+                        .font(body_font())
+                        .desired_width(140.0),
+                );
+            });
+            ui.label(
+                RichText::new(
+                    "Aceita saves do Minecraft com region/*.mca ou entradas blocks.json / blocks.csv.",
+                )
+                .size(12.0)
+                .color(MUTED),
+            );
+        });
+    }
+
+    fn run_card(&mut self, ui: &mut egui::Ui) {
+        Self::card(ui, "Execução", |ui| {
+            if let Some((message, color)) = &self.notice {
+                egui::Frame::none()
+                    .fill(Color32::from_rgb(30, 24, 12))
+                    .stroke(Stroke::new(1.0_f32, *color))
+                    .rounding(egui::Rounding::same(9.0))
+                    .inner_margin(egui::Margin::symmetric(12.0, 8.0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new(message).color(*color).size(13.5));
+                    });
+                ui.add_space(2.0);
             }
+
+            ui.horizontal(|ui| {
+                match self.phase {
+                    Phase::Running => {
+                        ui.spinner();
+                        ui.label(
+                            RichText::new(if self.progress_label.is_empty() {
+                                "Processando..."
+                            } else {
+                                self.progress_label.as_str()
+                            })
+                            .color(TEXT),
+                        );
+                    }
+                    Phase::Idle => {
+                        ui.label(RichText::new("Pronto para executar.").color(MUTED));
+                    }
+                    Phase::Succeeded => {
+                        ui.label(RichText::new("Concluído com sucesso.").color(OK).size(13.5));
+                    }
+                    Phase::Failed => {
+                        ui.label(
+                            RichText::new("A importação falhou — veja o log abaixo.")
+                                .color(ERROR)
+                                .size(13.5),
+                        );
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let color = match self.phase {
+                        Phase::Succeeded => OK,
+                        Phase::Failed => ERROR,
+                        _ => MUTED,
+                    };
+                    ui.label(
+                        RichText::new(format!("{:.0}%", self.progress * 100.0))
+                            .font(FontId::new(12.0, semibold()))
+                            .color(color),
+                    );
+                });
+            });
+
+            let bar_fill = if self.phase == Phase::Failed {
+                ERROR
+            } else {
+                ACCENT
+            };
+            Self::progress_bar(ui, self.progress, bar_fill);
+
+            ui.horizontal(|ui| {
+                let running = self.phase == Phase::Running;
+                let label = if running {
+                    "Executando..."
+                } else {
+                    "Executar importação"
+                };
+                let run_button = egui::Button::new(
+                    RichText::new(label)
+                        .font(FontId::new(14.5, semibold()))
+                        .color(if running { MUTED } else { ON_ACCENT }),
+                )
+                .fill(if running {
+                    Color32::from_rgb(34, 46, 59)
+                } else {
+                    ACCENT
+                })
+                .stroke(Stroke::NONE)
+                .rounding(egui::Rounding::same(9.0))
+                .min_size(egui::vec2(190.0, 36.0));
+                let clicked = ui.add_enabled(!running, run_button).clicked();
+
+                let clear_button = egui::Button::new(RichText::new("Limpar log").color(TEXT))
+                    .rounding(egui::Rounding::same(9.0))
+                    .min_size(egui::vec2(120.0, 36.0));
+                let cleared = ui.add_enabled(!self.log.is_empty(), clear_button).clicked();
+
+                if clicked {
+                    self.start_scan();
+                }
+                if cleared {
+                    self.log.clear();
+                    self.notice = None;
+                }
+            });
+
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new("Log da execução")
+                    .font(FontId::new(11.5, semibold()))
+                    .color(SUBTLE),
+            );
+            egui::Frame::none()
+                .fill(LOG_BG)
+                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(32, 42, 54)))
+                .rounding(egui::Rounding::same(10.0))
+                .inner_margin(egui::Margin::same(10.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_min_height(112.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(112.0)
+                        .auto_shrink([false, true])
+                        .stick_to_bottom(true)
+                        .show(ui, |ui| {
+                            if self.log.is_empty() {
+                                ui.label(
+                                    RichText::new("Nada executado ainda.")
+                                        .font(mono_font())
+                                        .color(SUBTLE),
+                                );
+                            } else {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&self.log)
+                                            .font(mono_font())
+                                            .color(Color32::from_rgb(196, 212, 226)),
+                                    )
+                                    .selectable(true)
+                                    .wrap(),
+                                );
+                            }
+                        });
+                });
         });
     }
 }
@@ -231,54 +698,57 @@ impl eframe::App for GuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_result();
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("ModMator");
-            ui.label("Importe blocos de mods para um projeto Mine-imator.");
-            ui.separator();
-            ui.collapsing("Entradas", |ui| {
-                Self::path_row(ui, "Mundo", &mut self.world, "Escolher pasta", true, false, &[]);
-                Self::path_row(ui, "Mods", &mut self.mods, "Escolher pasta", true, false, &[]);
-                Self::path_row(ui, "Projeto base", &mut self.base_project, "Abrir", false, false, &[("Projeto Mine-imator", &["miproject", "json"])]);
-                Self::path_row(ui, "Arquivo de saída", &mut self.output, "Salvar como", false, true, &[("Projeto Mine-imator", &["miproject", "json"])]);
-                Self::path_row(ui, "Configuração", &mut self.config, "Abrir", false, false, &[("TOML", &["toml"])]);
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::none()
+                    .fill(BG)
+                    .inner_margin(egui::Margin::same(20.0)),
+            )
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        Self::header(ui);
+                        ui.add_space(8.0);
+                        self.inputs_card(ui);
+                        ui.add_space(12.0);
+                        self.limits_card(ui);
+                        ui.add_space(12.0);
+                        self.run_card(ui);
+                    });
             });
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.label("Mínimo (x,y,z)");
-                ui.add(egui::TextEdit::singleline(&mut self.min).desired_width(150.0));
-                ui.label("Máximo (x,y,z)");
-                ui.add(egui::TextEdit::singleline(&mut self.max).desired_width(150.0));
-            });
-            ui.label("Aceita mundos reais do Minecraft com region/*.mca ou entradas blocks.json/blocks.csv.");
-            ui.add(egui::ProgressBar::new(self.progress).text(format!(
-                "{} — {:.0}%",
-                self.progress_label,
-                self.progress * 100.0
-            )));
-            ui.horizontal(|ui| {
-                let button = ui.add_enabled(!self.running, egui::Button::new(if self.running { "Executando..." } else { "Executar importação" }));
-                if button.clicked() { self.start_scan(); }
-                if ui.button("Limpar log").clicked() { self.log.clear(); }
-            });
-            ui.separator();
-            ui.label("Log da execução:");
-            egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                ui.add(egui::TextEdit::multiline(&mut self.log).desired_width(f32::INFINITY).desired_rows(12).interactive(false));
-            });
-        });
     }
+}
+
+fn load_icon() -> Arc<egui::IconData> {
+    let image = image::load_from_memory(include_bytes!("../assets/modmator-icon.png"))
+        .expect("ícone embutido inválido")
+        .into_rgba8();
+    let (width, height) = image.dimensions();
+    Arc::new(egui::IconData {
+        rgba: image.into_raw(),
+        width,
+        height,
+    })
 }
 
 pub fn run() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([900.0, 650.0])
-            .with_min_inner_size([760.0, 520.0]),
+            .with_title("ModMator")
+            .with_app_id("modmator")
+            .with_icon(load_icon())
+            .with_inner_size([960.0, 840.0])
+            .with_min_inner_size([800.0, 640.0]),
         ..Default::default()
     };
     eframe::run_native(
         "ModMator",
         options,
-        Box::new(|_cc| Ok(Box::new(GuiApp::default()))),
+        Box::new(|cc| {
+            configure_fonts(&cc.egui_ctx);
+            configure_style(&cc.egui_ctx);
+            Ok(Box::new(GuiApp::default()))
+        }),
     )
 }

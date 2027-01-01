@@ -1,6 +1,6 @@
 [package]
 name = "modmator"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 description = "Offline Minecraft mod asset importer for Mine-imator projects"
 license = "Apache-2.0"
@@ -11,6 +11,7 @@ clap = { version = "4", features = ["derive"] }
 eframe = "0.29"
 fastanvil = "0.32"
 fastnbt = "2"
+image = { version = "0.25", default-features = false, features = ["png"] }
 rayon = "1"
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }
@@ -22,6 +23,8 @@ zip = "2"
 [dev-dependencies]
 tempfile = "3"
 
+# Caminhos idênticos para o .deb e o .rpm: binário em /usr/bin, atalho de menu,
+# ícone no tema hicolor e documentação em /usr/share/doc/modmator.
 [package.metadata.deb]
 maintainer = "NoteDarck"
 copyright = "Copyright 2026 NoteDarck"
@@ -29,14 +32,17 @@ section = "utils"
 priority = "optional"
 assets = [
     ["target/release/modmator", "usr/bin/", "755"],
+    ["packaging/modmator.desktop", "usr/share/applications/", "644"],
+    ["assets/modmator-icon.png", "usr/share/icons/hicolor/256x256/apps/modmator.png", "644"],
     ["README.md", "usr/share/doc/modmator/", "644"],
     ["LICENSE", "usr/share/doc/modmator/", "644"],
-    ["assets/modmator-icon.png", "usr/share/icons/hicolor/256x256/apps/modmator.png", "644"],
 ]
 
 [package.metadata.generate-rpm]
 assets = [
     { source = "target/release/modmator", dest = "/usr/bin/modmator", mode = "0755" },
+    { source = "packaging/modmator.desktop", dest = "/usr/share/applications/modmator.desktop", mode = "0644" },
+    { source = "assets/modmator-icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/modmator.png", mode = "0644" },
     { source = "README.md", dest = "/usr/share/doc/modmator/README.md", mode = "0644" },
     { source = "LICENSE", dest = "/usr/share/doc/modmator/LICENSE", mode = "0644" },
 ]

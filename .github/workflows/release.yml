@@ -33,33 +33,31 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME}"
-          mkdir -p AppDir/usr/bin
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
           cp "target/release/${APP}" AppDir/usr/bin/
-          cp assets/modmator-icon.png AppDir/modmator.png
-          cat > AppDir/AppRun <<'EOF'
+          cp packaging/modmator.desktop AppDir/usr/share/applications/modmator.desktop
+          cp assets/modmator-icon.png AppDir/usr/share/icons/hicolor/256x256/apps/modmator.png
+          ln -sf usr/share/applications/modmator.desktop AppDir/modmator.desktop
+          ln -sf usr/share/icons/hicolor/256x256/apps/modmator.png AppDir/modmator.png
+          cp assets/modmator-icon.png AppDir/.DirIcon
+          cat > AppDir/AppRun <<'EOF_A'
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "$0")")"
           exec "$HERE/usr/bin/modmator" "$@"
-          EOF
+          EOF_A
           chmod +x AppDir/AppRun
-          cat > AppDir/modmator.desktop <<'EOF'
-          [Desktop Entry]
-          Type=Application
-          Name=ModMator
-          Comment=Importador offline de blocos de mods para Mine-imator
-          Exec=modmator
-          Icon=modmator
-          Terminal=false
-          Categories=Utility;Development;
-          EOF
           wget -q "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -O appimagetool
           chmod +x appimagetool
           APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool AppDir "${APP}-${version}-linux-x86_64.AppImage"
       - name: Build tarball
         run: |
-          mkdir -p package
-          cp target/release/${APP} README.md LICENSE package/
-          tar -czf "${APP}-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" package
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p "dist/${APP}"
+          cp "target/release/${APP}" packaging/linux/install.sh packaging/modmator.desktop README.md LICENSE "dist/${APP}/"
+          cp assets/modmator-icon.png "dist/${APP}/${APP}.png"
+          chmod +x "dist/${APP}/install.sh"
+          tar -czf "${APP}-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" -C dist "${APP}"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-installers
@@ -85,11 +83,11 @@ jobs:
       - name: Build ZIP
         shell: pwsh
         run: |
-          $dir = "${env:APP}-${env:GITHUB_REF_NAME}-windows-x86_64"
+          $dir = "${env:APP}"
           New-Item -ItemType Directory -Force $dir | Out-Null
           Copy-Item "target\x86_64-pc-windows-msvc\release\${env:APP}.exe" $dir
           Copy-Item README.md, LICENSE $dir
-          Compress-Archive -Path $dir -DestinationPath "${dir}.zip"
+          Compress-Archive -Path $dir -DestinationPath "${env:APP}-${env:GITHUB_REF_NAME}-windows-x86_64.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installers
@@ -117,22 +115,50 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Build binary
         run: cargo build --locked --release --target ${{ matrix.target }}
-      - name: Build PKG and DMG
+      - name: Build ModMator.app and installers
         shell: bash
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME}"
+          pkg_version="${version#v}"
           binary="target/${{ matrix.target }}/release/${APP}"
+          bundle="ModMator.app"
+          app_root="approot-${{ matrix.arch }}"
+
+          # Pacote .app com Info.plist e ícone .icns (mesma pasta em todos os pacotes).
+          rm -rf "$app_root"
+          mkdir -p "$app_root/${bundle}/Contents/MacOS" "$app_root/${bundle}/Contents/Resources"
+          cp "$binary" "$app_root/${bundle}/Contents/MacOS/${APP}"
+          chmod 755 "$app_root/${bundle}/Contents/MacOS/${APP}"
+          sed "s/__VERSION__/${pkg_version}/g" packaging/macos/Info.plist > "$app_root/${bundle}/Contents/Info.plist"
+
+          iconset="modmator.iconset"
+          rm -rf "$iconset" && mkdir -p "$iconset"
+          for size in 16 32 128 256 512; do
+            sips -z "$size" "$size" assets/modmator-icon.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+            double=$((size * 2))
+            sips -z "$double" "$double" assets/modmator-icon.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$iconset" -o "$app_root/${bundle}/Contents/Resources/modmator.icns"
+          codesign --force --deep --sign - "$app_root/${bundle}"
+
+          # PKG instala ModMator.app em /Applications.
           pkgroot="pkgroot-${{ matrix.arch }}"
+          rm -rf "$pkgroot"
+          mkdir -p "$pkgroot/Applications"
+          cp -R "$app_root/${bundle}" "$pkgroot/Applications/"
+          pkgbuild --root "$pkgroot" --identifier com.notedarck.modmator --version "$pkg_version" --install-location / "${APP}-${version}-macos-${{ matrix.arch }}.pkg"
+
+          # DMG para arrastar ModMator.app para /Applications.
           dmgroot="dmgroot-${{ matrix.arch }}"
-          mkdir -p "${pkgroot}/usr/local/bin" "${dmgroot}"
-          cp "${binary}" "${pkgroot}/usr/local/bin/${APP}"
-          chmod 755 "${pkgroot}/usr/local/bin/${APP}"
-          cp "${binary}" "${dmgroot}/${APP}"
-          cp README.md LICENSE "${dmgroot}/"
-          pkgbuild --root "${pkgroot}" --identifier com.notedarck.modmator --version "${version#v}" --install-location / "${APP}-${version}-macos-${{ matrix.arch }}.pkg"
-          hdiutil create -volname "ModMator ${version}" -srcfolder "${dmgroot}" -ov -format UDZO "${APP}-${version}-macos-${{ matrix.arch }}.dmg"
-          tar -czf "${APP}-${version}-macos-${{ matrix.arch }}.tar.gz" -C "${dmgroot}" .
+          rm -rf "$dmgroot"
+          mkdir -p "$dmgroot"
+          cp -R "$app_root/${bundle}" "$dmgroot/"
+          ln -s /Applications "$dmgroot/Applications"
+          hdiutil create -volname "ModMator ${version}" -srcfolder "$dmgroot" -ov -format UDZO "${APP}-${version}-macos-${{ matrix.arch }}.dmg"
+
+          # TAR.GZ com a mesma pasta ModMator.app.
+          tar -czf "${APP}-${version}-macos-${{ matrix.arch }}.tar.gz" -C "$app_root" "$bundle"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}-installers

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ModMator
+GenericName=Importador de blocos de mods
+Comment=Importa blocos de mods para projetos do Mine-imator
+Exec=modmator
+Icon=modmator
+Terminal=false
+Categories=Utility;
+Keywords=Minecraft;Mine-imator;mods;blocos;
+StartupWMClass=modmator
