@@ -383,6 +383,15 @@ impl GuiApp {
         }
     }
 
+    fn browse_level_dat(value: &mut String) {
+        if let Some(path) = FileDialog::new()
+            .add_filter("Minecraft level.dat", &["dat"])
+            .pick_file()
+        {
+            *value = path.display().to_string();
+        }
+    }
+
     fn browse_file(
         value: &mut String,
         save: bool,
@@ -1167,13 +1176,26 @@ impl GuiApp {
             Self::field_row(
                 ui,
                 "Mundo",
-                "Pasta do save (region/*.mca) ou blocks.json",
+                "Pasta do save (region/*.mca) ou arquivo level.dat",
                 &mut self.world,
                 "Escolher pasta",
                 true,
                 false,
                 &[],
             );
+            ui.horizontal(|ui| {
+                ui.add_space(112.0);
+                if ui.button("Selecionar arquivo level.dat").clicked() {
+                    Self::browse_level_dat(&mut self.world);
+                }
+                ui.label(
+                    RichText::new(
+                        "Pasta recomendada; level.dat sozinho não contém os blocos do terreno.",
+                    )
+                    .color(SUBTLE)
+                    .size(11.0),
+                );
+            });
             Self::field_row(
                 ui,
                 "Mods",
