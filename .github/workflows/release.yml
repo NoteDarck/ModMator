@@ -55,6 +55,7 @@ jobs:
           rm -rf dist
           mkdir -p "dist/${APP}"
           cp "target/release/${APP}" packaging/linux/install.sh packaging/modmator.desktop README.md GUIA.md LICENSE "dist/${APP}/"
+          cp -r docs "dist/${APP}/"
           cp assets/modmator-icon.png "dist/${APP}/${APP}.png"
           chmod +x "dist/${APP}/install.sh"
           tar -czf "${APP}-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" -C dist "${APP}"
@@ -87,6 +88,7 @@ jobs:
           New-Item -ItemType Directory -Force $dir | Out-Null
           Copy-Item "target\x86_64-pc-windows-msvc\release\${env:APP}.exe" $dir
           Copy-Item README.md, GUIA.md, LICENSE $dir
+          Copy-Item -Recurse docs $dir
           Compress-Archive -Path $dir -DestinationPath "${env:APP}-${env:GITHUB_REF_NAME}-windows-x86_64.zip"
       - uses: actions/upload-artifact@v4
         with:
@@ -155,12 +157,14 @@ jobs:
           mkdir -p "$dmgroot"
           cp -R "$app_root/${bundle}" "$dmgroot/"
           cp README.md GUIA.md LICENSE "$dmgroot/"
+          cp -R docs "$dmgroot/"
           ln -s /Applications "$dmgroot/Applications"
           hdiutil create -volname "ModMator ${version}" -srcfolder "$dmgroot" -ov -format UDZO "${APP}-${version}-macos-${{ matrix.arch }}.dmg"
 
           # TAR.GZ com a mesma pasta ModMator.app e a documentação ao lado.
           cp README.md GUIA.md LICENSE "$app_root/"
-          tar -czf "${APP}-${version}-macos-${{ matrix.arch }}.tar.gz" -C "$app_root" "$bundle" README.md GUIA.md LICENSE
+          cp -R docs "$app_root/"
+          tar -czf "${APP}-${version}-macos-${{ matrix.arch }}.tar.gz" -C "$app_root" "$bundle" README.md GUIA.md LICENSE docs
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}-installers

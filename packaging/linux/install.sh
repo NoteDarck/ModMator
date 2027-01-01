@@ -41,6 +41,7 @@ run() {
 if [ "$UNINSTALL" = 1 ]; then
   run rm -f "$BIN_DIR/$APP" "$APP_DIR/$APP.desktop" "$ICON_DIR/$APP.png" \
     "$DOC_DIR/README.md" "$DOC_DIR/GUIA.md" "$DOC_DIR/LICENSE"
+  run rm -rf "$DOC_DIR/docs"
   run rmdir "$DOC_DIR" 2>/dev/null || true
   echo "ModMator removido de $SHARE_DIR e $BIN_DIR."
   exit 0
@@ -59,6 +60,12 @@ run install -Dm644 "$HERE/$APP.png" "$ICON_DIR/$APP.png"
 run install -Dm644 "$HERE/README.md" "$DOC_DIR/README.md"
 run install -Dm644 "$HERE/GUIA.md" "$DOC_DIR/GUIA.md"
 run install -Dm644 "$HERE/LICENSE" "$DOC_DIR/LICENSE"
+if [ -d "$HERE/docs" ]; then
+  for image in "$HERE"/docs/*.png; do
+    [ -f "$image" ] || continue
+    run install -Dm644 "$image" "$DOC_DIR/docs/$(basename "$image")"
+  done
+fi
 
 command -v update-desktop-database >/dev/null 2>&1 && run update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
