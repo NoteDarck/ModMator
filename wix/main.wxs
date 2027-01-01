@@ -4,7 +4,7 @@
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of ModMator is already installed." />
     <MediaTemplate EmbedCab="yes" />
-    <Icon Id="ProductIcon" SourceFile="..\assets\modmator.ico" />
+    <Icon Id="ProductIcon" SourceFile="assets\modmator.ico" />
     <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
 
     <Feature Id="ProductFeature" Title="ModMator" Level="1">
