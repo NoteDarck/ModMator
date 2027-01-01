@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
@@ -13,6 +15,7 @@ use zip::ZipArchive;
 
 mod anvil;
 mod gui;
+mod preview;
 mod sanitize;
 
 #[derive(Parser, Debug)]
@@ -35,9 +38,9 @@ enum Commands {
         world: PathBuf,
         #[arg(long)]
         mods: PathBuf,
-        #[arg(long, value_parser = parse_point)]
+        #[arg(long, value_parser = parse_point, allow_hyphen_values = true)]
         min: Point,
-        #[arg(long, value_parser = parse_point)]
+        #[arg(long, value_parser = parse_point, allow_hyphen_values = true)]
         max: Point,
         #[arg(long)]
         base_project: PathBuf,
@@ -49,12 +52,12 @@ enum Commands {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
-struct Point {
-    x: i32,
-    y: i32,
-    z: i32,
+pub(crate) struct Point {
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) z: i32,
 }
-fn parse_point(s: &str) -> Result<Point, String> {
+pub(crate) fn parse_point(s: &str) -> Result<Point, String> {
     let values: Vec<i32> = s
         .split(',')
         .map(|v| {
@@ -74,13 +77,13 @@ fn parse_point(s: &str) -> Result<Point, String> {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct Block {
-    id: String,
+pub(crate) struct Block {
+    pub(crate) id: String,
     #[serde(default)]
-    state: BTreeMap<String, String>,
-    x: i32,
-    y: i32,
-    z: i32,
+    pub(crate) state: BTreeMap<String, String>,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) z: i32,
 }
 #[derive(Debug, Deserialize, Default)]
 struct Config {
@@ -102,7 +105,32 @@ struct MissingEntry {
     coordinates: Vec<Point>,
 }
 
+#[cfg(all(windows, not(debug_assertions)))]
+fn attach_parent_console() {
+    // Binário gráfico (windows_subsystem): quando chamado de um terminal com
+    // subcomando CLI, reanexa o console do processo pai para o texto aparecer.
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(dwProcessId: u32) -> i32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = 0xFFFF_FFFF;
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
 fn main() -> Result<()> {
+    #[cfg(all(windows, not(debug_assertions)))]
+    {
+        let args: Vec<String> = std::env::args().collect();
+        let is_gui_only = args.len() <= 1
+            || args
+                .get(1)
+                .is_some_and(|arg| arg == "gui" || arg == "--gui");
+        if !is_gui_only {
+            attach_parent_console();
+        }
+    }
     let cli = Cli::parse();
     match cli.command {
         None | Some(Commands::Gui) => gui::run()
@@ -230,7 +258,12 @@ fn in_bounds(b: &Block, min: Point, max: Point) -> bool {
         && b.z <= min.z.max(max.z)
 }
 
-fn read_blocks<F>(world: &Path, min: Point, max: Point, mut progress: F) -> Result<Vec<Block>>
+pub(crate) fn read_blocks<F>(
+    world: &Path,
+    min: Point,
+    max: Point,
+    mut progress: F,
+) -> Result<Vec<Block>>
 where
     F: FnMut(usize, usize, &str),
 {
@@ -301,7 +334,7 @@ struct Asset {
     model: String,
     texture: Option<String>,
 }
-fn find_jars(mods: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn find_jars(mods: &Path) -> Result<Vec<PathBuf>> {
     Ok(WalkDir::new(mods)
         .into_iter()
         .filter_map(|e| e.ok())

@@ -1,6 +1,6 @@
 [package]
 name = "modmator"
-version = "0.2.5"
+version = "0.3.0"
 edition = "2021"
 description = "Offline Minecraft mod asset importer for Mine-imator projects"
 license = "Apache-2.0"
@@ -35,6 +35,7 @@ assets = [
     ["packaging/modmator.desktop", "usr/share/applications/", "644"],
     ["assets/modmator-icon.png", "usr/share/icons/hicolor/256x256/apps/modmator.png", "644"],
     ["README.md", "usr/share/doc/modmator/", "644"],
+    ["GUIA.md", "usr/share/doc/modmator/", "644"],
     ["LICENSE", "usr/share/doc/modmator/", "644"],
 ]
 
@@ -44,5 +45,6 @@ assets = [
     { source = "packaging/modmator.desktop", dest = "/usr/share/applications/modmator.desktop", mode = "0644" },
     { source = "assets/modmator-icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/modmator.png", mode = "0644" },
     { source = "README.md", dest = "/usr/share/doc/modmator/README.md", mode = "0644" },
+    { source = "GUIA.md", dest = "/usr/share/doc/modmator/GUIA.md", mode = "0644" },
     { source = "LICENSE", dest = "/usr/share/doc/modmator/LICENSE", mode = "0644" },
 ]

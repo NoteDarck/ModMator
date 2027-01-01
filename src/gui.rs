@@ -1,3 +1,4 @@
+use crate::preview::{self, Terrain};
 use eframe::egui::{self, Color32, FontFamily, FontId, RichText, Stroke, TextStyle};
 use rfd::FileDialog;
 use std::io::{BufRead, BufReader};
@@ -146,6 +147,43 @@ enum Phase {
     Failed,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Tab {
+    #[default]
+    Import,
+    Preview,
+}
+
+#[derive(Default)]
+enum PreviewState {
+    #[default]
+    Idle,
+    Loading,
+    Loaded,
+    Failed(String),
+}
+
+struct Camera {
+    yaw: f32,
+    pitch: f32,
+    zoom: f32,
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            yaw: 0.85,
+            pitch: 0.55,
+            zoom: 1.0,
+        }
+    }
+}
+
+enum PreviewMsg {
+    Progress(String),
+    Done(std::result::Result<Terrain, String>),
+}
+
 #[derive(Default)]
 struct GuiApp {
     world: String,
@@ -161,6 +199,13 @@ struct GuiApp {
     progress_label: String,
     result_rx: Option<Receiver<RunResult>>,
     notice: Option<(String, Color32)>,
+    tab: Tab,
+    preview_state: PreviewState,
+    preview_rx: Option<Receiver<PreviewMsg>>,
+    preview_label: String,
+    preview_notice: Option<String>,
+    terrain: Option<Terrain>,
+    camera: Camera,
 }
 
 enum RunResult {
@@ -221,22 +266,15 @@ impl GuiApp {
         };
         let mut args = vec![
             "scan".to_string(),
-            "--world".to_string(),
-            self.world.clone(),
-            "--mods".to_string(),
-            self.mods.clone(),
-            "--min".to_string(),
-            self.min.clone(),
-            "--max".to_string(),
-            self.max.clone(),
-            "--base-project".to_string(),
-            self.base_project.clone(),
-            "--output".to_string(),
-            self.output.clone(),
+            format!("--world={}", self.world.trim()),
+            format!("--mods={}", self.mods.trim()),
+            format!("--min={}", self.min.trim()),
+            format!("--max={}", self.max.trim()),
+            format!("--base-project={}", self.base_project.trim()),
+            format!("--output={}", self.output.trim()),
         ];
         if !self.config.trim().is_empty() {
-            args.push("--config".to_string());
-            args.push(self.config.clone());
+            args.push(format!("--config={}", self.config.trim()));
         }
         let (tx, rx) = mpsc::channel();
         self.result_rx = Some(rx);
@@ -354,6 +392,285 @@ impl GuiApp {
         }
     }
 
+    fn start_preview(&mut self) {
+        if matches!(self.preview_state, PreviewState::Loading) {
+            return;
+        }
+        let world = self.world.trim().to_string();
+        let mods = self.mods.trim().to_string();
+        if world.is_empty() || mods.is_empty() {
+            self.preview_notice = Some("Preencha Mundo e Mods na aba Importar.".into());
+            return;
+        }
+        let min = match crate::parse_point(self.min.trim()) {
+            Ok(point) => point,
+            Err(error) => {
+                self.preview_notice = Some(format!("Limite mínimo inválido: {error}"));
+                return;
+            }
+        };
+        let max = match crate::parse_point(self.max.trim()) {
+            Ok(point) => point,
+            Err(error) => {
+                self.preview_notice = Some(format!("Limite máximo inválido: {error}"));
+                return;
+            }
+        };
+        self.preview_notice = None;
+        self.preview_state = PreviewState::Loading;
+        self.preview_label = "Lendo o mundo...".into();
+        let (tx, rx) = mpsc::channel();
+        self.preview_rx = Some(rx);
+        thread::spawn(move || {
+            let tx_progress = tx.clone();
+            let mut progress = move |current: usize, total: usize, label: &str| {
+                let text = if total > 0 {
+                    format!("{label} ({current}/{total})")
+                } else {
+                    label.to_string()
+                };
+                let _ = tx_progress.send(PreviewMsg::Progress(text));
+            };
+            let result = preview::build(
+                &std::path::PathBuf::from(world),
+                &std::path::PathBuf::from(mods),
+                min,
+                max,
+                &mut progress,
+            )
+            .map_err(|error| format!("{error:#}"));
+            let _ = tx.send(PreviewMsg::Done(result));
+        });
+    }
+
+    fn poll_preview(&mut self) {
+        let Some(receiver) = self.preview_rx.take() else {
+            return;
+        };
+        let mut done = false;
+        loop {
+            match receiver.try_recv() {
+                Ok(PreviewMsg::Progress(label)) => {
+                    self.preview_label = label;
+                }
+                Ok(PreviewMsg::Done(result)) => {
+                    match result {
+                        Ok(terrain) => {
+                            self.terrain = Some(terrain);
+                            self.preview_state = PreviewState::Loaded;
+                            self.camera = Camera::default();
+                        }
+                        Err(error) => {
+                            self.terrain = None;
+                            self.preview_state = PreviewState::Failed(error);
+                        }
+                    }
+                    done = true;
+                    break;
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    if !matches!(
+                        self.preview_state,
+                        PreviewState::Loaded | PreviewState::Failed(_)
+                    ) {
+                        self.preview_state = PreviewState::Failed(
+                            "A leitura do terreno terminou sem resultado.".into(),
+                        );
+                    }
+                    done = true;
+                    break;
+                }
+            }
+        }
+        if !done {
+            self.preview_rx = Some(receiver);
+        }
+    }
+
+    fn tabs(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            for (tab, label) in [(Tab::Import, "Importar"), (Tab::Preview, "Visualizador")] {
+                let selected = self.tab == tab;
+                let button = egui::Button::new(
+                    RichText::new(label)
+                        .font(FontId::new(
+                            14.0,
+                            if selected {
+                                semibold()
+                            } else {
+                                FontFamily::Proportional
+                            },
+                        ))
+                        .color(if selected { ON_ACCENT } else { TEXT }),
+                )
+                .fill(if selected {
+                    ACCENT
+                } else {
+                    Color32::from_rgb(26, 36, 48)
+                })
+                .stroke(if selected {
+                    Stroke::NONE
+                } else {
+                    Stroke::new(1.0_f32, CARD_BORDER)
+                })
+                .rounding(egui::Rounding::same(9.0))
+                .min_size(egui::vec2(140.0, 36.0));
+                if ui.add(button).clicked() {
+                    self.tab = tab;
+                }
+            }
+        });
+    }
+
+    fn preview_view(&mut self, ui: &mut egui::Ui) {
+        let loading = matches!(self.preview_state, PreviewState::Loading);
+        let ready = !self.world.trim().is_empty()
+            && !self.mods.trim().is_empty()
+            && !self.min.trim().is_empty()
+            && !self.max.trim().is_empty();
+
+        Self::card(ui, "Simulador de terreno", |ui| {
+            ui.horizontal(|ui| {
+                let button = egui::Button::new(
+                    RichText::new(if loading {
+                        "Carregando..."
+                    } else {
+                        "Carregar terreno"
+                    })
+                    .font(FontId::new(14.5, semibold()))
+                    .color(if ready && !loading { ON_ACCENT } else { MUTED }),
+                )
+                .fill(if ready && !loading {
+                    ACCENT
+                } else {
+                    Color32::from_rgb(34, 46, 59)
+                })
+                .stroke(Stroke::NONE)
+                .rounding(egui::Rounding::same(9.0))
+                .min_size(egui::vec2(190.0, 36.0));
+                if ui.add_enabled(ready && !loading, button).clicked() {
+                    self.start_preview();
+                }
+                let clear_button = egui::Button::new(RichText::new("Limpar").color(TEXT))
+                    .rounding(egui::Rounding::same(9.0))
+                    .min_size(egui::vec2(90.0, 36.0));
+                if ui
+                    .add_enabled(self.terrain.is_some(), clear_button)
+                    .clicked()
+                {
+                    self.terrain = None;
+                    self.preview_state = PreviewState::Idle;
+                    self.preview_notice = None;
+                }
+                ui.add_space(4.0);
+                match &self.preview_state {
+                    PreviewState::Loading => {
+                        ui.spinner();
+                        ui.label(RichText::new(&self.preview_label).color(MUTED));
+                    }
+                    PreviewState::Loaded => {
+                        if let Some(terrain) = &self.terrain {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} blocos · {} tipos de bloco",
+                                    terrain.block_count, terrain.unique_blocks
+                                ))
+                                .color(MUTED)
+                                .size(13.0),
+                            );
+                        }
+                    }
+                    PreviewState::Failed(error) => {
+                        ui.label(RichText::new(error).color(ERROR).size(13.0));
+                    }
+                    PreviewState::Idle => {
+                        ui.label(
+                            RichText::new(if ready {
+                                "Pronto para carregar."
+                            } else {
+                                "Preencha Mundo, Mods e os limites na aba Importar."
+                            })
+                            .color(MUTED)
+                            .size(13.0),
+                        );
+                    }
+                }
+            });
+
+            if let Some(note) = &self.preview_notice {
+                ui.label(RichText::new(note).color(WARN).size(13.0));
+            }
+            ui.label(
+                RichText::new(
+                    "Arraste para girar · roda do mouse para aproximar · cores pela textura média de cada bloco achada nos .jar",
+                )
+                .size(12.0)
+                .color(MUTED),
+            );
+            if let Some(terrain) = &self.terrain {
+                if terrain.truncated {
+                    ui.label(
+                        RichText::new(
+                            "Recorte grande: a pré-visualização mostra só uma parte das faces — reduza os limites para ver tudo.",
+                        )
+                        .color(WARN)
+                        .size(12.0),
+                    );
+                }
+                if terrain.missing_textures > 0 {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} tipo(s) sem textura nos jars: aparecem com cor gerada.",
+                            terrain.missing_textures
+                        ))
+                        .size(12.0)
+                        .color(MUTED),
+                    );
+                }
+            }
+            ui.add_space(4.0);
+
+            let height = (ui.available_height() - 4.0).max(220.0);
+            let (rect, response) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), height),
+                egui::Sense::click_and_drag(),
+            );
+
+            if response.dragged() {
+                let delta = response.drag_delta();
+                self.camera.yaw -= delta.x * 0.008;
+                self.camera.pitch = (self.camera.pitch + delta.y * 0.008).clamp(0.05, 1.5);
+            }
+            if response.hovered() {
+                let scroll = ui.input(|input| input.smooth_scroll_delta.y);
+                if scroll != 0.0 {
+                    self.camera.zoom =
+                        (self.camera.zoom * (1.0 + scroll * 0.0015)).clamp(0.25, 12.0);
+                }
+            }
+
+            let painter = ui.painter_at(rect);
+            painter.rect(
+                rect,
+                egui::Rounding::same(10.0),
+                Color32::from_rgb(10, 14, 19),
+                Stroke::new(1.0_f32, Color32::from_rgb(32, 42, 54)),
+            );
+            if let Some(terrain) = &self.terrain {
+                draw_terrain(&painter, rect, terrain, &self.camera);
+            } else {
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "Escolha mundo, mods e limites e clique em Carregar terreno.",
+                    FontId::new(14.0, FontFamily::Proportional),
+                    MUTED,
+                );
+            }
+        });
+    }
+
     fn card<R>(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
         egui::Frame::none()
             .fill(CARD)
@@ -458,9 +775,11 @@ impl GuiApp {
                         .color(TEXT),
                 );
                 ui.label(
-                    RichText::new("Blocos de mods do Minecraft para projetos do Mine-imator")
-                        .size(13.5)
-                        .color(MUTED),
+                    RichText::new(
+                        "Blocos de mods do Minecraft para projetos do Mine-imator · F11 tela cheia",
+                    )
+                    .size(13.5)
+                    .color(MUTED),
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -653,6 +972,7 @@ impl GuiApp {
             });
 
             ui.add_space(2.0);
+            let log_height = (ui.available_height() - 52.0).clamp(112.0, 700.0);
             ui.label(
                 RichText::new("Log da execução")
                     .font(FontId::new(11.5, semibold()))
@@ -665,9 +985,9 @@ impl GuiApp {
                 .inner_margin(egui::Margin::same(10.0))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.set_min_height(112.0);
+                    ui.set_min_height(log_height);
                     egui::ScrollArea::vertical()
-                        .max_height(112.0)
+                        .max_height(log_height)
                         .auto_shrink([false, true])
                         .stick_to_bottom(true)
                         .show(ui, |ui| {
@@ -697,7 +1017,14 @@ impl GuiApp {
 impl eframe::App for GuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_result();
-        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        self.poll_preview();
+        if self.phase == Phase::Running || matches!(self.preview_state, PreviewState::Loading) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        if ctx.input(|input| input.key_pressed(egui::Key::F11)) {
+            let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
+        }
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
@@ -705,19 +1032,129 @@ impl eframe::App for GuiApp {
                     .inner_margin(egui::Margin::same(20.0)),
             )
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        Self::header(ui);
-                        ui.add_space(8.0);
-                        self.inputs_card(ui);
-                        ui.add_space(12.0);
-                        self.limits_card(ui);
-                        ui.add_space(12.0);
-                        self.run_card(ui);
-                    });
+                Self::header(ui);
+                ui.add_space(8.0);
+                self.tabs(ui);
+                ui.add_space(12.0);
+                if self.tab == Tab::Import {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            self.inputs_card(ui);
+                            ui.add_space(12.0);
+                            self.limits_card(ui);
+                            ui.add_space(12.0);
+                            self.run_card(ui);
+                        });
+                } else {
+                    self.preview_view(ui);
+                }
             });
     }
+}
+
+fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn length3(vector: [f32; 3]) -> f32 {
+    dot3(vector, vector).sqrt()
+}
+
+fn normalize3(vector: [f32; 3]) -> [f32; 3] {
+    let length = length3(vector);
+    if length <= f32::EPSILON {
+        return [0.0, 1.0, 0.0];
+    }
+    [vector[0] / length, vector[1] / length, vector[2] / length]
+}
+
+fn draw_terrain(painter: &egui::Painter, rect: egui::Rect, terrain: &Terrain, camera: &Camera) {
+    let center = terrain.center;
+    let distance = terrain.radius * 2.6 / camera.zoom.max(0.05);
+    let pitch = camera.pitch.clamp(0.02, 1.52);
+    let direction = [
+        pitch.cos() * camera.yaw.sin(),
+        pitch.sin(),
+        pitch.cos() * camera.yaw.cos(),
+    ];
+    let camera_pos = [
+        center[0] + distance * direction[0],
+        center[1] + distance * direction[1],
+        center[2] + distance * direction[2],
+    ];
+    let forward = normalize3(sub3(center, camera_pos));
+    let right_raw = cross3(forward, [0.0, 1.0, 0.0]);
+    let right = if length3(right_raw) < 1e-4 {
+        [1.0, 0.0, 0.0]
+    } else {
+        normalize3(right_raw)
+    };
+    let up = cross3(right, forward);
+    let field_of_view = 60.0_f32.to_radians();
+    let focal = (rect.height() * 0.5) / (field_of_view / 2.0).tan();
+
+    let mut order: Vec<(f32, usize)> = Vec::with_capacity(terrain.faces.len());
+    for (index, face) in terrain.faces.iter().enumerate() {
+        let cx = (face.quad[0][0] + face.quad[1][0] + face.quad[2][0] + face.quad[3][0]) * 0.25;
+        let cy = (face.quad[0][1] + face.quad[1][1] + face.quad[2][1] + face.quad[3][1]) * 0.25;
+        let cz = (face.quad[0][2] + face.quad[1][2] + face.quad[2][2] + face.quad[3][2]) * 0.25;
+        let to_camera = [camera_pos[0] - cx, camera_pos[1] - cy, camera_pos[2] - cz];
+        if dot3(face.normal, to_camera) <= 0.0 {
+            continue;
+        }
+        order.push((dot3(to_camera, to_camera), index));
+    }
+    order.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+
+    let center_screen = rect.center();
+    let mut mesh = egui::Mesh::default();
+    for (_, index) in order {
+        let face = &terrain.faces[index];
+        let mut points = [egui::Pos2::ZERO; 4];
+        let mut visible = true;
+        for (corner_index, corner) in face.quad.iter().enumerate() {
+            let relative = sub3(*corner, camera_pos);
+            let x = dot3(relative, right);
+            let y = dot3(relative, up);
+            let z = dot3(relative, forward);
+            if z <= 0.05 {
+                visible = false;
+                break;
+            }
+            points[corner_index] = egui::Pos2::new(
+                center_screen.x + x / z * focal,
+                center_screen.y - y / z * focal,
+            );
+        }
+        if !visible {
+            continue;
+        }
+        let color = Color32::from_rgb(
+            (face.color[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+            (face.color[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+            (face.color[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+        );
+        let base = mesh.vertices.len() as u32;
+        for point in points {
+            mesh.colored_vertex(point, color);
+        }
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base, base + 2, base + 3);
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 fn load_icon() -> Arc<egui::IconData> {
@@ -738,8 +1175,9 @@ pub fn run() -> eframe::Result<()> {
             .with_title("ModMator")
             .with_app_id("modmator")
             .with_icon(load_icon())
-            .with_inner_size([960.0, 840.0])
-            .with_min_inner_size([800.0, 640.0]),
+            .with_inner_size([960.0, 900.0])
+            .with_min_inner_size([800.0, 640.0])
+            .with_maximized(true),
         ..Default::default()
     };
     eframe::run_native(

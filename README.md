@@ -22,7 +22,7 @@ No Windows, prefira o instalador `.msi`. Em Debian/Ubuntu use o `.deb`; em Fedor
 O pacote `.tar.gz` do Linux traz um script de instalação que usa os mesmos caminhos do `.deb`/`.rpm`:
 
 ```bash
-tar -xzf modmator-v0.2.5-linux-x86_64.tar.gz
+tar -xzf modmator-v0.3.0-linux-x86_64.tar.gz
 cd modmator
 ./install.sh            # instala só para o usuário em ~/.local (bin, atalho, ícone e docs)
 ./install.sh --system   # instala para todos em /usr/local (pede sudo se necessário)
@@ -31,16 +31,19 @@ cd modmator
 
 ## Uso
 
+> Guia passo a passo, do Minecraft ao Mine-imator (decorar, converter, visualizar e importar): [GUIA.md](GUIA.md).
+
+
 ### Interface gráfica
 
-Para abrir a interface desktop no CachyOS/Linux, execute `./modmator` sem argumentos (ou `./modmator gui`). O `.AppImage` também abre a janela direto ao ser executado:
+Para abrir a interface desktop no CachyOS/Linux, execute `./modmator` sem argumentos (ou `./modmator gui`). No Windows, o aplicativo abre sem janela de terminal (o console só aparece quando chamado pelo terminal com `scan` ou `--help`). A janela abre maximizada e **F11** alterna tela cheia. O `.AppImage` também abre a janela direto ao ser executado:
 
 ```bash
-chmod +x modmator-v0.2.5-linux-x86_64.AppImage
-./modmator-v0.2.5-linux-x86_64.AppImage
+chmod +x modmator-v0.3.0-linux-x86_64.AppImage
+./modmator-v0.3.0-linux-x86_64.AppImage
 ```
 
-A janela permite escolher a pasta do mundo, a pasta `mods/`, o projeto base, o arquivo de saída, a configuração e os limites mínimo/máximo. O botão **Executar importação** roda o processamento em segundo plano e exibe o log, os erros e uma barra de progresso na própria janela.
+A janela tem duas abas. Em **Importar** você escolhe a pasta do mundo, a pasta `mods/`, o projeto base, o arquivo de saída, a configuração e os limites mínimo/máximo; o botão **Executar importação** roda o processamento em segundo plano e exibe o log, os erros e uma barra de progresso. Em **Visualizador** (simulador de terreno) o recorte é desenhado em 3D com as cores médias das texturas dos blocos achadas nos `.jar`: arraste para girar e use a roda do mouse para aproximar; blocos sem textura aparecem com cor gerada e são contados.
 
 ### Linha de comando
 

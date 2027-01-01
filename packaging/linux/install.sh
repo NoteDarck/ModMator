@@ -40,13 +40,13 @@ run() {
 
 if [ "$UNINSTALL" = 1 ]; then
   run rm -f "$BIN_DIR/$APP" "$APP_DIR/$APP.desktop" "$ICON_DIR/$APP.png" \
-    "$DOC_DIR/README.md" "$DOC_DIR/LICENSE"
+    "$DOC_DIR/README.md" "$DOC_DIR/GUIA.md" "$DOC_DIR/LICENSE"
   run rmdir "$DOC_DIR" 2>/dev/null || true
   echo "ModMator removido de $SHARE_DIR e $BIN_DIR."
   exit 0
 fi
 
-for file in "$APP" "$APP.desktop" "$APP.png" README.md LICENSE; do
+for file in "$APP" "$APP.desktop" "$APP.png" README.md GUIA.md LICENSE; do
   if [ ! -f "$HERE/$file" ]; then
     echo "arquivo ausente no pacote: $HERE/$file" >&2
     exit 1
@@ -57,6 +57,7 @@ run install -Dm755 "$HERE/$APP" "$BIN_DIR/$APP"
 run install -Dm644 "$HERE/$APP.desktop" "$APP_DIR/$APP.desktop"
 run install -Dm644 "$HERE/$APP.png" "$ICON_DIR/$APP.png"
 run install -Dm644 "$HERE/README.md" "$DOC_DIR/README.md"
+run install -Dm644 "$HERE/GUIA.md" "$DOC_DIR/GUIA.md"
 run install -Dm644 "$HERE/LICENSE" "$DOC_DIR/LICENSE"
 
 command -v update-desktop-database >/dev/null 2>&1 && run update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
