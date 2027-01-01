@@ -16,9 +16,9 @@ Para testes, em vez de um save, use um arquivo `blocks.json` com objetos `{id,st
 
 ## 2. Abra o ModMator e escolha a área
 
-Abra o aplicativo pelo atalho ou executável. Na aba **Importar**, selecione a pasta do save e a pasta dos JARs. Escolha também o caminho de saída terminado em `.schematic`.
+Abra o aplicativo pelo atalho ou executável. Na aba **Importar**, clique em **Detectar Minecraft automaticamente** para procurar saves e mods nas pastas padrão. Se preferir, selecione manualmente a pasta do save e a pasta dos JARs. Escolha também o caminho de saída terminado em `.schematic`; os últimos caminhos usados ficam salvos para a próxima execução.
 
-Informe as coordenadas mínimas e máximas como `x,y,z`. Os limites incluem os blocos nas próprias coordenadas. Você pode inverter a ordem dos cantos. Os botões de tamanho rápido definem recortes de **50×20×50**, **200×30×200** ou **400×50×400** blocos.
+Informe as coordenadas mínimas e máximas como `x,y,z`. Os limites incluem os blocos nas próprias coordenadas. Você pode inverter a ordem dos cantos. Os botões de tamanho rápido definem recortes de **50×20×50**, **200×30×200** ou **400×50×400** blocos. Em um save real, **Spawn do mundo** e **Posição do jogador** criam automaticamente um recorte de 64×32×64 ao redor do ponto escolhido.
 
 Abra a aba **Visualizador** e clique em **Carregar terreno**. O mapa superior mostra a área horizontal do recorte. Arraste de um canto ao outro para reduzir a seleção; a altura Y fica igual. A prévia será atualizada com o novo recorte. Na visualização 3D, arraste para girar e use a roda do mouse para aproximar ou afastar.
 

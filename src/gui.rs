@@ -1,7 +1,9 @@
 use crate::preview::{self, Terrain};
 use eframe::egui::{self, Color32, FontFamily, FontId, RichText, Stroke, TextStyle};
 use rfd::FileDialog;
+use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -184,6 +186,15 @@ enum PreviewMsg {
     Done(std::result::Result<Terrain, String>),
 }
 
+#[derive(Default, Deserialize, Serialize)]
+struct LastSession {
+    world: String,
+    mods: String,
+    min: String,
+    max: String,
+    output: String,
+}
+
 #[derive(Default)]
 struct GuiApp {
     world: String,
@@ -213,6 +224,149 @@ enum RunResult {
 }
 
 impl GuiApp {
+    fn session_path() -> Option<PathBuf> {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+            .map(|home| home.join(".modmator-session.json"))
+    }
+
+    fn load_session(&mut self) {
+        let Some(path) = Self::session_path() else {
+            return;
+        };
+        let Ok(bytes) = std::fs::read(path) else {
+            return;
+        };
+        let Ok(session) = serde_json::from_slice::<LastSession>(&bytes) else {
+            return;
+        };
+        self.world = session.world;
+        self.mods = session.mods;
+        self.min = session.min;
+        self.max = session.max;
+        self.output = session.output;
+    }
+
+    fn save_session(&self) {
+        let Some(path) = Self::session_path() else {
+            return;
+        };
+        let session = LastSession {
+            world: self.world.clone(),
+            mods: self.mods.clone(),
+            min: self.min.clone(),
+            max: self.max.clone(),
+            output: self.output.clone(),
+        };
+        if let Ok(bytes) = serde_json::to_vec_pretty(&session) {
+            let _ = std::fs::write(path, bytes);
+        }
+    }
+
+    fn auto_detect(&mut self) {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let mut minecraft_roots = Vec::new();
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            minecraft_roots.push(PathBuf::from(appdata).join(".minecraft"));
+        }
+        if let Some(home) = &home {
+            minecraft_roots.push(home.join(".minecraft"));
+            minecraft_roots.push(home.join(".local/share/minecraft"));
+            minecraft_roots.push(home.join("Library/Application Support/minecraft"));
+        }
+
+        if self.world.trim().is_empty() {
+            for root in &minecraft_roots {
+                let saves = root.join("saves");
+                let Ok(entries) = std::fs::read_dir(&saves) else {
+                    continue;
+                };
+                if let Some(path) = entries
+                    .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                    .find(|path| path.join("level.dat").is_file() && path.join("region").is_dir())
+                {
+                    self.world = path.display().to_string();
+                    break;
+                }
+            }
+        }
+        if self.mods.trim().is_empty() {
+            let mut candidates = minecraft_roots
+                .iter()
+                .map(|root| root.join("mods"))
+                .collect::<Vec<_>>();
+            if let Some(home) = home {
+                candidates.push(home.join(".local/share/PrismLauncher/instances"));
+                candidates.push(home.join(".local/share/modrinth-app/profiles"));
+            }
+            if let Some(path) = candidates.into_iter().find(|path| {
+                crate::find_jars(path)
+                    .map(|jars| !jars.is_empty())
+                    .unwrap_or(false)
+            }) {
+                self.mods = path.display().to_string();
+            }
+        }
+        if self.output.trim().is_empty() {
+            self.output = "modmator-export.schematic".into();
+        }
+    }
+
+    fn set_limits_from_level_data(&mut self, use_player: bool) {
+        let Some(world) = (!self.world.trim().is_empty()).then(|| PathBuf::from(self.world.trim()))
+        else {
+            self.notice = Some((
+                "Escolha um mundo antes de usar o spawn/jogador.".into(),
+                WARN,
+            ));
+            return;
+        };
+        let Ok(Some(info)) = crate::world_data::read_level_dat(&world) else {
+            self.notice = Some(("Não foi possível ler o level.dat deste mundo.".into(), WARN));
+            return;
+        };
+        let anchor = if use_player {
+            info.player_position.map(|position| crate::Point {
+                x: position[0].round() as i32,
+                y: position[1].round() as i32,
+                z: position[2].round() as i32,
+            })
+        } else {
+            info.spawn.map(|point| crate::Point {
+                x: point[0],
+                y: point[1],
+                z: point[2],
+            })
+        };
+        let Some(center) = anchor else {
+            self.notice = Some((
+                "Essa informação não está disponível no level.dat.".into(),
+                WARN,
+            ));
+            return;
+        };
+        let lower = crate::Point {
+            x: center.x - 32,
+            y: center.y - 12,
+            z: center.z - 32,
+        };
+        let upper = crate::Point {
+            x: center.x + 31,
+            y: center.y + 19,
+            z: center.z + 31,
+        };
+        self.min = format!("{},{},{}", lower.x, lower.y, lower.z);
+        self.max = format!("{},{},{}", upper.x, upper.y, upper.z);
+        self.notice = Some((
+            format!(
+                "Recorte centralizado no {}.",
+                if use_player { "jogador" } else { "spawn" }
+            ),
+            ACCENT,
+        ));
+    }
+
     fn browse_dir(value: &mut String) {
         if let Some(path) = FileDialog::new().pick_folder() {
             *value = path.display().to_string();
@@ -270,6 +424,7 @@ impl GuiApp {
             format!("--max={}", self.max.trim()),
             format!("--output={}", self.output.trim()),
         ];
+        self.save_session();
         let (tx, rx) = mpsc::channel();
         self.result_rx = Some(rx);
         self.phase = Phase::Running;
@@ -982,6 +1137,22 @@ impl GuiApp {
     }
 
     fn inputs_card(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if ui.button("Detectar Minecraft automaticamente").clicked() {
+                self.auto_detect();
+                self.notice = Some((
+                    "Busca automática concluída; confira os caminhos encontrados.".into(),
+                    ACCENT,
+                ));
+            }
+            if ui.button("Limpar caminhos").clicked() {
+                self.world.clear();
+                self.mods.clear();
+                self.output.clear();
+                self.notice = None;
+            }
+        });
+        ui.add_space(6.0);
         Self::card(ui, "Entradas", |ui| {
             Self::field_row(
                 ui,
@@ -1069,6 +1240,15 @@ impl GuiApp {
                     }
                 }
             });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Centralizar em:").color(MUTED));
+                if ui.button("Spawn do mundo").clicked() {
+                    self.set_limits_from_level_data(false);
+                }
+                if ui.button("Posição do jogador").clicked() {
+                    self.set_limits_from_level_data(true);
+                }
+            });
             ui.label(
                 RichText::new(
                     "A seleção é o volume entre os dois cantos; ajuste as coordenadas e confira no Visualizador antes de exportar.",
@@ -1092,6 +1272,33 @@ impl GuiApp {
                         ui.label(RichText::new(message).color(*color).size(13.5));
                     });
                 ui.add_space(2.0);
+            }
+
+            if let (Ok(min), Ok(max)) = (
+                crate::parse_point(self.min.trim()),
+                crate::parse_point(self.max.trim()),
+            ) {
+                let width = (max.x - min.x).abs() + 1;
+                let height = (max.y - min.y).abs() + 1;
+                let depth = (max.z - min.z).abs() + 1;
+                ui.label(
+                    RichText::new(format!(
+                        "Resumo: área {width} × {height} × {depth} · {} blocos possíveis",
+                        i64::from(width) * i64::from(height) * i64::from(depth)
+                    ))
+                    .color(MUTED)
+                    .size(12.0),
+                );
+                if let Some(terrain) = &self.terrain {
+                    ui.label(
+                        RichText::new(format!(
+                            "Visualizado: {} blocos · {} tipos · {} sem textura",
+                            terrain.block_count, terrain.unique_blocks, terrain.missing_textures
+                        ))
+                        .color(MUTED)
+                        .size(12.0),
+                    );
+                }
             }
 
             ui.horizontal(|ui| {
@@ -1443,7 +1650,10 @@ pub fn run() -> eframe::Result<()> {
         Box::new(|cc| {
             configure_fonts(&cc.egui_ctx);
             configure_style(&cc.egui_ctx);
-            Ok(Box::new(GuiApp::default()))
+            let mut app = GuiApp::default();
+            app.load_session();
+            app.auto_detect();
+            Ok(Box::new(app))
         }),
     )
 }

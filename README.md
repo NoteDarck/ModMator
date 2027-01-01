@@ -8,15 +8,17 @@ O passo a passo completo (com dicas e problemas comuns) está em [GUIA.md](GUIA.
 
 1. **Decore no Minecraft.** Monte a parte do mundo que vai usar no Minecraft Java Edition, salve e saia. A pasta do save (com `region/*.mca`) fica em `%APPDATA%\.minecraft\saves\<mundo>` no Windows, `~/.minecraft/saves/<mundo>` no Linux ou `~/Library/Application Support/minecraft/saves/<mundo>` no macOS.
 2. **Separe os mods.** Crie uma pasta e coloque nela os `.jar` dos mods com os blocos que quer importar. Para o visualizador colorir os blocos vanilla, copie também o `.jar` da versão do Minecraft.
-3. **Abra o ModMator** (o atalho do Menu Iniciar, o `.AppImage`/`.deb`/`.rpm`/`.tar.gz` no Linux ou o `ModMator.app` no macOS). A janela abre maximizada; **F11** alterna tela cheia.
-4. **Escolha o recorte:** use os tamanhos rápidos ou informe os cantos x,y,z na aba Importar.
+3. **Abra o ModMator** (o atalho do Menu Iniciar, o `.AppImage`/`.deb`/`.rpm`/`.tar.gz` no Linux ou o `ModMator.app` no macOS). A janela abre maximizada; **F11** alterna tela cheia. Use **Detectar Minecraft automaticamente** para localizar o save e os JARs sem preencher os caminhos manualmente.
+4. **Escolha o recorte:** use os tamanhos rápidos, **Spawn do mundo** ou **Posição do jogador**. Também é possível informar os cantos x,y,z na aba Importar.
 5. **Confira no Visualizador:** clique em **Carregar terreno**. No mapa superior, arraste entre dois cantos para reduzir a seleção; o volume é carregado novamente. Arraste sobre a prévia 3D para girar e use a roda para aproximar.
 6. **Exporte:** escolha um nome de saída terminado em `.schematic` e clique em **Executar importação**.
 7. **Abra no Mine-imator:** importe o `.schematic` como Scenery. Modelos de mods saem em uma pasta ao lado; consulte o manifesto JSON para ver os modelos/texturas e blocos que não foram encontrados.
 
 ### Visualizador de terreno
 
-O simulador mostra o recorte em mapa superior e em 3D. Arraste no mapa para escolher a área horizontal; a altura Y é preservada. Quando o save contém `level.dat`, o ModMator lê sua versão, dimensão, tempo, spawn e posição do jogador; spawn e jogador aparecem como marcadores na prévia 3D quando estão dentro da área visível. Cada bloco recebe a cor média da textura encontrada nos `.jar`; blocos sem textura aparecem com uma cor gerada. A prévia 3D pode ser girada e aproximada.
+O simulador mostra o recorte em mapa superior e em 3D. Arraste no mapa para escolher a área horizontal; a altura Y é preservada. Quando o save contém `level.dat`, o ModMator lê sua versão, dimensão, tempo, spawn e posição do jogador; spawn e jogador aparecem como marcadores na prévia 3D quando estão dentro da área visível. O resumo da exportação mostra as dimensões, quantidade estimada de blocos, blocos visualizados e texturas ausentes. Cada bloco recebe a cor média da textura encontrada nos `.jar`; blocos sem textura aparecem com uma cor gerada. A prévia 3D pode ser girada e aproximada.
+
+Os últimos caminhos, limites e arquivo de saída são lembrados em `.modmator-session.json` no diretório pessoal do usuário, podendo ser apagados pelo botão **Limpar caminhos**.
 
 ### Linha de comando
 
