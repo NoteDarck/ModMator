@@ -15,6 +15,7 @@ mod gui;
 mod mod_models;
 mod preview;
 mod schematic;
+mod world_data;
 
 #[derive(Parser, Debug)]
 #[command(

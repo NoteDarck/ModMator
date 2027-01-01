@@ -22,6 +22,8 @@ Informe as coordenadas mínimas e máximas como `x,y,z`. Os limites incluem os b
 
 Abra a aba **Visualizador** e clique em **Carregar terreno**. O mapa superior mostra a área horizontal do recorte. Arraste de um canto ao outro para reduzir a seleção; a altura Y fica igual. A prévia será atualizada com o novo recorte. Na visualização 3D, arraste para girar e use a roda do mouse para aproximar ou afastar.
 
+Em saves reais, o visualizador também lê o `level.dat` da pasta escolhida e mostra a dimensão, a versão do mundo, o tempo, o spawn e a posição do jogador. Os marcadores **Spawn** e **Jogador** aparecem na cena 3D quando essas posições ficam dentro do recorte visível.
+
 Se blocos aparecerem com cores geradas, o visualizador não encontrou uma textura correspondente nos JARs fornecidos. Isso afeta a cor da prévia, não a leitura do bloco do mundo.
 
 ## 3. Exporte e abra no Mine-imator

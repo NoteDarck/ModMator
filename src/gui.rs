@@ -573,6 +573,48 @@ impl GuiApp {
                                 .color(MUTED)
                                 .size(13.0),
                             );
+                            if let Some(info) = &terrain.world_info {
+                                let spawn = info
+                                    .spawn
+                                    .map(|point| format!("spawn {},{},{}", point[0], point[1], point[2]))
+                                    .unwrap_or_else(|| "spawn não definido".into());
+                                let dimension = info
+                                    .dimension
+                                    .as_deref()
+                                    .unwrap_or("dimensão não informada");
+                                let time = info
+                                    .time
+                                    .map(|time| format!(" · tempo {time}"))
+                                    .unwrap_or_default();
+                                ui.label(
+                                    RichText::new(format!(
+                                        "level.dat · {spawn} · {dimension}{time}{}",
+                                        info.data_version
+                                            .map(|version| format!(" · DataVersion {version}"))
+                                            .unwrap_or_default()
+                                    ))
+                                    .color(ACCENT)
+                                    .size(12.0),
+                                );
+                                if let Some(position) = info.player_position {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "posição do jogador: {:.1}, {:.1}, {:.1}",
+                                            position[0], position[1], position[2]
+                                        ))
+                                        .color(MUTED)
+                                        .size(12.0),
+                                    );
+                                }
+                            } else {
+                                ui.label(
+                                    RichText::new(
+                                        "level.dat não encontrado; visualizando apenas os chunks Anvil.",
+                                    )
+                                    .color(WARN)
+                                    .size(12.0),
+                                );
+                            }
                         }
                     }
                     PreviewState::Failed(error) => {
@@ -1320,6 +1362,56 @@ fn draw_terrain(painter: &egui::Painter, rect: egui::Rect, terrain: &Terrain, ca
         mesh.add_triangle(base, base + 2, base + 3);
     }
     painter.add(egui::Shape::mesh(mesh));
+
+    let project = |point: [f32; 3]| {
+        let relative = sub3(point, camera_pos);
+        let x = dot3(relative, right);
+        let y = dot3(relative, up);
+        let z = dot3(relative, forward);
+        (z > 0.05).then(|| {
+            egui::Pos2::new(
+                center_screen.x + x / z * focal,
+                center_screen.y - y / z * focal,
+            )
+        })
+    };
+    if let Some(info) = &terrain.world_info {
+        if let Some(spawn) = info.spawn {
+            if let Some(position) = project([
+                spawn[0] as f32 + 0.5,
+                spawn[1] as f32 + 1.0,
+                spawn[2] as f32 + 0.5,
+            ]) {
+                painter.circle_filled(position, 7.0, Color32::from_rgb(251, 191, 36));
+                painter.circle_stroke(
+                    position,
+                    10.0,
+                    Stroke::new(2.0_f32, Color32::from_rgb(120, 80, 20)),
+                );
+                painter.text(
+                    position + egui::vec2(10.0, -8.0),
+                    egui::Align2::LEFT_CENTER,
+                    "Spawn",
+                    FontId::new(11.0, semibold()),
+                    Color32::from_rgb(251, 191, 36),
+                );
+            }
+        }
+        if let Some(player) = info.player_position {
+            if let Some(position) = project([player[0] as f32, player[1] as f32, player[2] as f32])
+            {
+                painter.circle_filled(position, 6.0, ACCENT);
+                painter.circle_stroke(position, 9.0, Stroke::new(2.0_f32, ON_ACCENT));
+                painter.text(
+                    position + egui::vec2(10.0, 8.0),
+                    egui::Align2::LEFT_CENTER,
+                    "Jogador",
+                    FontId::new(11.0, semibold()),
+                    ACCENT,
+                );
+            }
+        }
+    }
 }
 
 fn load_icon() -> Arc<egui::IconData> {

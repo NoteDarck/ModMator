@@ -1,7 +1,7 @@
 //! Simulador de terreno: lê o recorte do mundo e monta uma malha de faces
 //! visíveis com a cor média da textura de cada bloco encontrada nos JARs.
 
-use crate::{find_jars, read_blocks, Point};
+use crate::{find_jars, read_blocks, world_data, Point};
 use anyhow::Result;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -27,6 +27,7 @@ pub(crate) struct Terrain {
     pub(crate) center: [f32; 3],
     pub(crate) radius: f32,
     pub(crate) truncated: bool,
+    pub(crate) world_info: Option<world_data::WorldInfo>,
 }
 
 type Archive = ZipArchive<File>;
@@ -322,6 +323,7 @@ pub(crate) fn build(
     progress: &mut dyn FnMut(usize, usize, &str),
 ) -> Result<Terrain> {
     let blocks = read_blocks(world, min, max, progress)?;
+    let world_info = world_data::read_level_dat(world)?;
     let jars = find_jars(mods).unwrap_or_default();
     let mut archives: Vec<Archive> = Vec::new();
     for jar in &jars {
@@ -429,5 +431,6 @@ pub(crate) fn build(
         center,
         radius,
         truncated,
+        world_info,
     })
 }

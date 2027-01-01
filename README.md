@@ -16,7 +16,7 @@ O passo a passo completo (com dicas e problemas comuns) está em [GUIA.md](GUIA.
 
 ### Visualizador de terreno
 
-O simulador mostra o recorte em mapa superior e em 3D. Arraste no mapa para escolher a área horizontal; a altura Y é preservada. Cada bloco recebe a cor média da textura encontrada nos `.jar`; blocos sem textura aparecem com uma cor gerada. A prévia 3D pode ser girada e aproximada.
+O simulador mostra o recorte em mapa superior e em 3D. Arraste no mapa para escolher a área horizontal; a altura Y é preservada. Quando o save contém `level.dat`, o ModMator lê sua versão, dimensão, tempo, spawn e posição do jogador; spawn e jogador aparecem como marcadores na prévia 3D quando estão dentro da área visível. Cada bloco recebe a cor média da textura encontrada nos `.jar`; blocos sem textura aparecem com uma cor gerada. A prévia 3D pode ser girada e aproximada.
 
 ### Linha de comando
 
