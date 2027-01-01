@@ -55,7 +55,7 @@ No Windows o aplicativo é compilado como programa gráfico: atalho, `.msi` e du
 O pacote `.tar.gz` do Linux traz um script de instalação que usa os mesmos caminhos do `.deb`/`.rpm`:
 
 ```bash
-tar -xzf modmator-v0.3.0-linux-x86_64.tar.gz
+tar -xzf modmator-v0.4.0-linux-x86_64.tar.gz
 cd modmator
 ./install.sh            # instala só para o usuário em ~/.local (bin, atalho, ícone e docs)
 ./install.sh --system   # instala para todos em /usr/local (pede sudo se necessário)
