@@ -14,8 +14,21 @@ pub(crate) struct WorldInfo {
     pub(crate) time: Option<i64>,
 }
 
+pub(crate) fn world_root(path: &Path) -> &Path {
+    if path.is_file()
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case("level.dat"))
+    {
+        path.parent().unwrap_or(path)
+    } else {
+        path
+    }
+}
+
 pub(crate) fn read_level_dat(world: &Path) -> Result<Option<WorldInfo>> {
-    let path = world.join("level.dat");
+    let path = world_root(world).join("level.dat");
     if !path.is_file() {
         return Ok(None);
     }

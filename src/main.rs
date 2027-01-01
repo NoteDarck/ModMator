@@ -175,6 +175,7 @@ pub(crate) fn read_blocks<F>(
 where
     F: FnMut(usize, usize, &str),
 {
+    let world = world_data::world_root(world);
     if world.is_dir() && world.join("region").is_dir() {
         return anvil::read_world(world, min, max, progress);
     }
@@ -185,6 +186,17 @@ where
     {
         bail!(
             "arquivo .mca isolado detectado em {}; selecione a pasta do save que contém a subpasta region/",
+            world.display()
+        );
+    }
+    if world.is_file()
+        && world
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case("leveldata.dat"))
+    {
+        bail!(
+            "arquivo {} tem nome incorreto: o Minecraft usa level.dat; selecione a pasta do save ou o arquivo level.dat",
             world.display()
         );
     }

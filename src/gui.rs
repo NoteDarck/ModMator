@@ -322,9 +322,19 @@ impl GuiApp {
             ));
             return;
         };
-        let Ok(Some(info)) = crate::world_data::read_level_dat(&world) else {
-            self.notice = Some(("Não foi possível ler o level.dat deste mundo.".into(), WARN));
-            return;
+        let info = match crate::world_data::read_level_dat(&world) {
+            Ok(Some(info)) => info,
+            Ok(None) => {
+                self.notice = Some((
+                    "Não encontrei level.dat. O nome correto é level.dat; selecione a pasta do save.".into(),
+                    WARN,
+                ));
+                return;
+            }
+            Err(error) => {
+                self.notice = Some((format!("Não foi possível ler level.dat: {error}"), WARN));
+                return;
+            }
         };
         let anchor = if use_player {
             info.player_position.map(|position| crate::Point {
