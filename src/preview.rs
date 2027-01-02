@@ -86,6 +86,56 @@ fn model_from_blockstate(json: &Value) -> Option<(String, String)> {
     split_rl(model)
 }
 
+type ElementBounds = ([f32; 3], [f32; 3]);
+
+fn model_elements(
+    archives: &mut [Archive],
+    namespace: &str,
+    path: &str,
+    depth: usize,
+) -> Option<Vec<ElementBounds>> {
+    if depth >= 16 {
+        return None;
+    }
+    let entry = format!("assets/{namespace}/models/{path}.json");
+    let bytes = read_entry(archives, &entry)?;
+    let json: Value = serde_json::from_slice(&bytes).ok()?;
+    if let Some(elements) = json.get("elements").and_then(Value::as_array) {
+        let parsed = elements
+            .iter()
+            .filter_map(|element| {
+                let from = vector3_f32(element.get("from")?)?;
+                let to = vector3_f32(element.get("to")?)?;
+                Some((from, to))
+            })
+            .collect::<Vec<_>>();
+        if !parsed.is_empty() {
+            return Some(parsed);
+        }
+    }
+    let parent = json.get("parent").and_then(Value::as_str)?;
+    let (parent_namespace, parent_path) = split_rl(parent)?;
+    model_elements(archives, &parent_namespace, &parent_path, depth + 1)
+}
+
+fn vector3_f32(value: &Value) -> Option<[f32; 3]> {
+    let values = value.as_array()?;
+    Some([
+        values.first()?.as_f64()? as f32,
+        values.get(1)?.as_f64()? as f32,
+        values.get(2)?.as_f64()? as f32,
+    ])
+}
+
+fn block_elements(archives: &mut [Archive], id: &str) -> Option<Vec<ElementBounds>> {
+    let (namespace, name) = id.split_once(':').unwrap_or(("minecraft", id));
+    let blockstate_path = format!("assets/{namespace}/blockstates/{name}.json");
+    let bytes = read_entry(archives, &blockstate_path)?;
+    let json: Value = serde_json::from_slice(&bytes).ok()?;
+    let (model_namespace, model_path) = model_from_blockstate(&json)?;
+    model_elements(archives, &model_namespace, &model_path, 0)
+}
+
 fn model_textures(
     archives: &mut [Archive],
     namespace: &str,
@@ -354,6 +404,12 @@ pub(crate) fn build(
             }
         }
     }
+    let mut geometries: HashMap<String, Vec<ElementBounds>> = HashMap::new();
+    for id in &unique_ids {
+        if let Some(elements) = block_elements(&mut archives, id) {
+            geometries.insert(id.clone(), elements);
+        }
+    }
 
     let occupied: HashSet<(i32, i32, i32)> = blocks
         .iter()
@@ -367,31 +423,39 @@ pub(crate) fn build(
             .get(&block.id)
             .copied()
             .unwrap_or_else(|| fallback_color(&block.id));
-        for (direction, normal, corners) in DIRECTIONS {
-            let neighbor = (
-                block.x + direction[0],
-                block.y + direction[1],
-                block.z + direction[2],
-            );
-            if occupied.contains(&neighbor) {
-                continue;
+        let fallback = [([0.0, 0.0, 0.0], [16.0, 16.0, 16.0])];
+        let elements = geometries
+            .get(&block.id)
+            .map(Vec::as_slice)
+            .unwrap_or(&fallback);
+        for (from, to) in elements {
+            let dimensions = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+            for (direction, normal, corners) in DIRECTIONS {
+                let neighbor = (
+                    block.x + direction[0],
+                    block.y + direction[1],
+                    block.z + direction[2],
+                );
+                if occupied.contains(&neighbor) {
+                    continue;
+                }
+                if faces.len() >= MAX_FACES {
+                    truncated = true;
+                    break 'blocks;
+                }
+                let quad = corners.map(|corner| {
+                    [
+                        block.x as f32 + (from[0] + corner[0] * dimensions[0]) / 16.0,
+                        block.y as f32 + (from[1] + corner[1] * dimensions[1]) / 16.0,
+                        block.z as f32 + (from[2] + corner[2] * dimensions[2]) / 16.0,
+                    ]
+                });
+                faces.push(Face {
+                    quad,
+                    normal,
+                    color: shaded(base, normal),
+                });
             }
-            if faces.len() >= MAX_FACES {
-                truncated = true;
-                break 'blocks;
-            }
-            let quad = corners.map(|corner| {
-                [
-                    block.x as f32 + corner[0],
-                    block.y as f32 + corner[1],
-                    block.z as f32 + corner[2],
-                ]
-            });
-            faces.push(Face {
-                quad,
-                normal,
-                color: shaded(base, normal),
-            });
         }
     }
 

@@ -210,12 +210,13 @@ Uma cor média, um cubo genérico ou apenas o ID do bloco não contam como impor
 # Fase 3 — Renderer 3D real
 
 - [ ] Substituir cor média como caminho principal.
-- [ ] Renderizar faces reais dos modelos resolvidos.
+- [x] Gerar faces reais a partir dos `elements` resolvidos, mantendo fallback cúbico quando necessário.
+- [ ] Aplicar as texturas e UVs reais dessas faces no renderer.
 - [ ] Usar atlas texturizado na GPU ou backend apropriado.
 - [ ] Renderizar transparência/cutout com ordem adequada.
 - [ ] Aplicar iluminação básica por face.
 - [ ] Aplicar ambient occlusion opcional.
-- [ ] Mostrar modelos não cúbicos corretamente.
+- [x] Mostrar bounds de modelos não cúbicos no preview; a textura real ainda está pendente.
 - [ ] Mostrar escadas, slabs, portas, trilhos e plantas.
 - [ ] Mostrar rotação de blocos conforme o estado.
 - [ ] Mostrar blocos sem asset com material de erro identificável.
