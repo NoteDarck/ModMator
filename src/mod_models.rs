@@ -34,6 +34,14 @@ struct Shape {
     uv: [i32; 2],
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ModelRef {
+    namespace: String,
+    path: String,
+    rotation_x: i32,
+    rotation_y: i32,
+}
+
 #[derive(Serialize)]
 struct Manifest {
     note: &'static str,
@@ -144,11 +152,17 @@ fn find_block_asset(
         let models = models_from_blockstate(&blockstate, namespace, block_state);
         let mut shapes = Vec::new();
         let mut texture = None;
-        for (model_namespace, model_path) in models {
-            let model_shapes = model_shapes(&mut archive, &model_namespace, &model_path, 0)?;
-            let textures = model_textures(&mut archive, &model_namespace, &model_path);
+        for model_ref in models {
+            let mut model_shapes =
+                model_shapes(&mut archive, &model_ref.namespace, &model_ref.path, 0)?;
+            rotate_shapes(
+                &mut model_shapes,
+                model_ref.rotation_x,
+                model_ref.rotation_y,
+            );
+            let textures = model_textures(&mut archive, &model_ref.namespace, &model_ref.path);
             if texture.is_none() {
-                texture = texture_bytes(&mut archive, &model_namespace, &textures);
+                texture = texture_bytes(&mut archive, &model_ref.namespace, &textures);
             }
             shapes.extend(model_shapes);
         }
@@ -231,7 +245,7 @@ fn models_from_blockstate(
     state: &Value,
     default_namespace: &str,
     block_state: &BTreeMap<String, String>,
-) -> Vec<(String, String)> {
+) -> Vec<ModelRef> {
     if let Some(variants) = state.get("variants").and_then(Value::as_object) {
         return variants
             .iter()
@@ -258,15 +272,52 @@ fn models_from_blockstate(
         .collect()
 }
 
-fn model_entries(entry: &Value, default_namespace: &str) -> Vec<(String, String)> {
+fn model_entries(entry: &Value, default_namespace: &str) -> Vec<ModelRef> {
     let entries = entry
         .as_array()
         .map_or_else(|| vec![entry], |items| items.iter().collect());
     entries
         .into_iter()
-        .filter_map(|item| item.get("model").and_then(Value::as_str))
-        .map(|model| split_resource(model, default_namespace))
+        .filter_map(|item| {
+            let model = item.get("model")?.as_str()?;
+            let (namespace, path) = split_resource(model, default_namespace);
+            Some(ModelRef {
+                namespace,
+                path,
+                rotation_x: item.get("x").and_then(Value::as_i64).unwrap_or(0) as i32,
+                rotation_y: item.get("y").and_then(Value::as_i64).unwrap_or(0) as i32,
+            })
+        })
         .collect()
+}
+
+fn rotate_shapes(shapes: &mut [Shape], rotation_x: i32, rotation_y: i32) {
+    let x_turns = rotation_x.rem_euclid(360) / 90;
+    let y_turns = rotation_y.rem_euclid(360) / 90;
+    if x_turns == 0 && y_turns == 0 {
+        return;
+    }
+    for shape in shapes {
+        let mut corners = Vec::with_capacity(8);
+        for x in [shape.from[0], shape.to[0]] {
+            for y in [shape.from[1], shape.to[1]] {
+                for z in [shape.from[2], shape.to[2]] {
+                    let mut point = [x, y, z];
+                    for _ in 0..x_turns {
+                        point = [point[0], 16 - point[2], point[1]];
+                    }
+                    for _ in 0..y_turns {
+                        point = [16 - point[2], point[1], point[0]];
+                    }
+                    corners.push(point);
+                }
+            }
+        }
+        for axis in 0..3 {
+            shape.from[axis] = corners.iter().map(|point| point[axis]).min().unwrap_or(0);
+            shape.to[axis] = corners.iter().map(|point| point[axis]).max().unwrap_or(16);
+        }
+    }
 }
 
 fn variant_matches(condition: &str, block_state: &BTreeMap<String, String>) -> bool {
@@ -426,7 +477,12 @@ mod tests {
                 "minecraft",
                 &BTreeMap::from([(String::from("facing"), String::from("north"))])
             ),
-            vec![("example".into(), "block/machine".into())]
+            vec![ModelRef {
+                namespace: "example".into(),
+                path: "block/machine".into(),
+                rotation_x: 0,
+                rotation_y: 0,
+            }]
         );
 
         let multipart = json!({
@@ -442,10 +498,38 @@ mod tests {
                 &BTreeMap::from([(String::from("powered"), String::from("true"))])
             ),
             vec![
-                ("example".into(), "block/powered".into()),
-                ("example".into(), "block/base".into()),
-                ("example".into(), "block/detail".into())
+                ModelRef {
+                    namespace: "example".into(),
+                    path: "block/powered".into(),
+                    rotation_x: 0,
+                    rotation_y: 0
+                },
+                ModelRef {
+                    namespace: "example".into(),
+                    path: "block/base".into(),
+                    rotation_x: 0,
+                    rotation_y: 0
+                },
+                ModelRef {
+                    namespace: "example".into(),
+                    path: "block/detail".into(),
+                    rotation_x: 0,
+                    rotation_y: 0
+                },
             ]
         );
+    }
+
+    #[test]
+    fn rotates_shape_around_block_center() {
+        let mut shapes = vec![Shape {
+            shape_type: "block",
+            from: [2, 4, 6],
+            to: [5, 8, 10],
+            uv: [0, 0],
+        }];
+        rotate_shapes(&mut shapes, 0, 90);
+        assert_eq!(shapes[0].from, [6, 4, 2]);
+        assert_eq!(shapes[0].to, [10, 8, 5]);
     }
 }
