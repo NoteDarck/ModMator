@@ -33,6 +33,8 @@ struct Shape {
     from: [i32; 3],
     to: [i32; 3],
     uv: [i32; 2],
+    face_uv: BTreeMap<String, [i32; 4]>,
+    face_textures: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -223,17 +225,30 @@ fn model_shapes(
 fn shape_from_element(element: &Value) -> Option<Shape> {
     let from = vector3(element.get("from")?)?;
     let to = vector3(element.get("to")?)?;
-    let uv = element
-        .get("faces")
-        .and_then(Value::as_object)
-        .and_then(|faces| faces.values().find_map(|face| face.get("uv")))
-        .and_then(vector2)
+    let mut face_uv = BTreeMap::new();
+    let mut face_textures = BTreeMap::new();
+    if let Some(faces) = element.get("faces").and_then(Value::as_object) {
+        for (side, face) in faces {
+            if let Some(uv) = face.get("uv").and_then(vector4) {
+                face_uv.insert(side.clone(), uv);
+            }
+            if let Some(texture) = face.get("texture").and_then(Value::as_str) {
+                face_textures.insert(side.clone(), texture.to_string());
+            }
+        }
+    }
+    let uv = face_uv
+        .values()
+        .next()
+        .map(|uv| [uv[0], uv[1]])
         .unwrap_or([0, 0]);
     Some(Shape {
         shape_type: "block",
         from,
         to,
         uv,
+        face_uv,
+        face_textures,
     })
 }
 
@@ -246,11 +261,13 @@ fn vector3(value: &Value) -> Option<[i32; 3]> {
     ])
 }
 
-fn vector2(value: &Value) -> Option<[i32; 2]> {
+fn vector4(value: &Value) -> Option<[i32; 4]> {
     let values = value.as_array()?;
     Some([
         values.first()?.as_f64()?.round() as i32,
         values.get(1)?.as_f64()?.round() as i32,
+        values.get(2)?.as_f64()?.round() as i32,
+        values.get(3)?.as_f64()?.round() as i32,
     ])
 }
 
@@ -478,13 +495,17 @@ mod tests {
             "from": [0, 1.5, 2],
             "to": [8, 16, 14],
             "faces": {
-                "north": { "uv": [1, 3, 9, 15] }
+                "north": { "uv": [1, 3, 9, 15], "texture": "#side" },
+                "south": { "uv": [2, 4, 10, 16], "texture": "example:block/side" }
             }
         });
         let shape = shape_from_element(&element).expect("element válido");
         assert_eq!(shape.from, [0, 2, 2]);
         assert_eq!(shape.to, [8, 16, 14]);
         assert_eq!(shape.uv, [1, 3]);
+        assert_eq!(shape.face_uv["north"], [1, 3, 9, 15]);
+        assert_eq!(shape.face_textures["north"], "#side");
+        assert_eq!(shape.face_textures["south"], "example:block/side");
     }
 
     #[test]
@@ -548,6 +569,8 @@ mod tests {
             from: [2, 4, 6],
             to: [5, 8, 10],
             uv: [0, 0],
+            face_uv: BTreeMap::new(),
+            face_textures: BTreeMap::new(),
         }];
         rotate_shapes(&mut shapes, 0, 90);
         assert_eq!(shapes[0].from, [6, 4, 2]);

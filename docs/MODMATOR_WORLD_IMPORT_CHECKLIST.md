@@ -66,7 +66,8 @@ Fluxo obrigatório do produto:
 - [x] O exportador já converte múltiplos `elements` resolvidos do modelo Minecraft em múltiplas formas no `.mimodel`.
 - [x] O resolvedor já percorre `parent` para obter `elements` herdados quando o modelo filho não os define.
 - [x] O exportador coleta e grava todas as texturas declaradas pelos modelos resolvidos, mantendo a primeira no nome compatível legado.
-- [ ] O exportador ainda precisa associar cada textura às faces e preservar UVs completos por face.
+- [x] O exportador preserva UV completo e referência de textura para cada face do `element`.
+- [ ] O renderer/exportador ainda precisa converter essas referências em um atlas e associá-las ao nome final de cada PNG.
 - [ ] A associação automática de assets modded no Mine-imator ainda não está resolvida.
 - [ ] Entidades e block entities ainda não são visualizadas/exportadas integralmente.
 - [ ] Resource packs ainda não são tratados como fonte prioritária de assets.
