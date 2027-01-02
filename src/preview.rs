@@ -17,6 +17,10 @@ pub(crate) struct Face {
     pub(crate) quad: [[f32; 3]; 4],
     pub(crate) normal: [f32; 3],
     pub(crate) color: [f32; 3],
+    #[allow(dead_code)]
+    pub(crate) uv: [f32; 4],
+    #[allow(dead_code)]
+    pub(crate) texture: Option<String>,
 }
 
 pub(crate) struct Terrain {
@@ -86,14 +90,23 @@ fn model_from_blockstate(json: &Value) -> Option<(String, String)> {
     split_rl(model)
 }
 
-type ElementBounds = ([f32; 3], [f32; 3]);
+struct ElementFace {
+    uv: [f32; 4],
+    texture: String,
+}
+
+struct ElementGeometry {
+    from: [f32; 3],
+    to: [f32; 3],
+    faces: HashMap<String, ElementFace>,
+}
 
 fn model_elements(
     archives: &mut [Archive],
     namespace: &str,
     path: &str,
     depth: usize,
-) -> Option<Vec<ElementBounds>> {
+) -> Option<Vec<ElementGeometry>> {
     if depth >= 16 {
         return None;
     }
@@ -106,7 +119,21 @@ fn model_elements(
             .filter_map(|element| {
                 let from = vector3_f32(element.get("from")?)?;
                 let to = vector3_f32(element.get("to")?)?;
-                Some((from, to))
+                let faces = element
+                    .get("faces")
+                    .and_then(Value::as_object)
+                    .map(|faces| {
+                        faces
+                            .iter()
+                            .filter_map(|(side, face)| {
+                                let uv = face.get("uv").and_then(vector4_f32)?;
+                                let texture = face.get("texture")?.as_str()?.to_string();
+                                Some((side.clone(), ElementFace { uv, texture }))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Some(ElementGeometry { from, to, faces })
             })
             .collect::<Vec<_>>();
         if !parsed.is_empty() {
@@ -127,7 +154,17 @@ fn vector3_f32(value: &Value) -> Option<[f32; 3]> {
     ])
 }
 
-fn block_elements(archives: &mut [Archive], id: &str) -> Option<Vec<ElementBounds>> {
+fn vector4_f32(value: &Value) -> Option<[f32; 4]> {
+    let values = value.as_array()?;
+    Some([
+        values.first()?.as_f64()? as f32,
+        values.get(1)?.as_f64()? as f32,
+        values.get(2)?.as_f64()? as f32,
+        values.get(3)?.as_f64()? as f32,
+    ])
+}
+
+fn block_elements(archives: &mut [Archive], id: &str) -> Option<Vec<ElementGeometry>> {
     let (namespace, name) = id.split_once(':').unwrap_or(("minecraft", id));
     let blockstate_path = format!("assets/{namespace}/blockstates/{name}.json");
     let bytes = read_entry(archives, &blockstate_path)?;
@@ -296,9 +333,10 @@ fn normalize(vector: [f32; 3]) -> [f32; 3] {
     [vector[0] / length, vector[1] / length, vector[2] / length]
 }
 
-const DIRECTIONS: [([i32; 3], [f32; 3], [[f32; 3]; 4]); 6] = [
+const DIRECTIONS: [(&str, [i32; 3], [f32; 3], [[f32; 3]; 4]); 6] = [
     // topo
     (
+        "up",
         [0, 1, 0],
         [0.0, 1.0, 0.0],
         [
@@ -310,6 +348,7 @@ const DIRECTIONS: [([i32; 3], [f32; 3], [[f32; 3]; 4]); 6] = [
     ),
     // base
     (
+        "down",
         [0, -1, 0],
         [0.0, -1.0, 0.0],
         [
@@ -321,6 +360,7 @@ const DIRECTIONS: [([i32; 3], [f32; 3], [[f32; 3]; 4]); 6] = [
     ),
     // leste (+x)
     (
+        "east",
         [1, 0, 0],
         [1.0, 0.0, 0.0],
         [
@@ -332,6 +372,7 @@ const DIRECTIONS: [([i32; 3], [f32; 3], [[f32; 3]; 4]); 6] = [
     ),
     // oeste (-x)
     (
+        "west",
         [-1, 0, 0],
         [-1.0, 0.0, 0.0],
         [
@@ -343,6 +384,7 @@ const DIRECTIONS: [([i32; 3], [f32; 3], [[f32; 3]; 4]); 6] = [
     ),
     // sul (+z)
     (
+        "south",
         [0, 0, 1],
         [0.0, 0.0, 1.0],
         [
@@ -354,6 +396,7 @@ const DIRECTIONS: [([i32; 3], [f32; 3], [[f32; 3]; 4]); 6] = [
     ),
     // norte (-z)
     (
+        "north",
         [0, 0, -1],
         [0.0, 0.0, -1.0],
         [
@@ -404,7 +447,7 @@ pub(crate) fn build(
             }
         }
     }
-    let mut geometries: HashMap<String, Vec<ElementBounds>> = HashMap::new();
+    let mut geometries: HashMap<String, Vec<ElementGeometry>> = HashMap::new();
     for id in &unique_ids {
         if let Some(elements) = block_elements(&mut archives, id) {
             geometries.insert(id.clone(), elements);
@@ -423,14 +466,20 @@ pub(crate) fn build(
             .get(&block.id)
             .copied()
             .unwrap_or_else(|| fallback_color(&block.id));
-        let fallback = [([0.0, 0.0, 0.0], [16.0, 16.0, 16.0])];
+        let fallback = [ElementGeometry {
+            from: [0.0, 0.0, 0.0],
+            to: [16.0, 16.0, 16.0],
+            faces: HashMap::new(),
+        }];
         let elements = geometries
             .get(&block.id)
             .map(Vec::as_slice)
             .unwrap_or(&fallback);
-        for (from, to) in elements {
+        for element in elements {
+            let from = element.from;
+            let to = element.to;
             let dimensions = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-            for (direction, normal, corners) in DIRECTIONS {
+            for (side, direction, normal, corners) in DIRECTIONS {
                 let neighbor = (
                     block.x + direction[0],
                     block.y + direction[1],
@@ -454,6 +503,12 @@ pub(crate) fn build(
                     quad,
                     normal,
                     color: shaded(base, normal),
+                    uv: element
+                        .faces
+                        .get(side)
+                        .map(|face| face.uv)
+                        .unwrap_or([0.0, 0.0, 16.0, 16.0]),
+                    texture: element.faces.get(side).map(|face| face.texture.clone()),
                 });
             }
         }
