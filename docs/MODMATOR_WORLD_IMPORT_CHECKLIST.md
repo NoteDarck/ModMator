@@ -179,7 +179,7 @@ Uma cor média, um cubo genérico ou apenas o ID do bloco não contam como impor
 - [x] Resolver `multipart`.
 - [ ] Resolver listas de modelos aleatórios de forma determinística.
 - [x] Aplicar `x` e `y` dos modelos selecionados pelo blockstate.
-- [ ] Aplicar `uvlock` e rotações de elementos (`rotation`, `origin`, `rescale`).
+- [ ] Aplicar `uvlock`.
 - [ ] Informar blockstates ausentes.
 - [x] Criar testes para variantes e multipart.
 
@@ -190,7 +190,8 @@ Uma cor média, um cubo genérico ou apenas o ID do bloco não contam como impor
 - [x] Resolver `textures` herdadas.
 - [x] Resolver referências `#texture`.
 - [x] Converter `elements` em faces 3D.
-- [ ] Aplicar `from`, `to`, `rotation`, `origin` e `rescale` dos elementos; `from` e `to` já são convertidos.
+- [x] Ler `from`, `to`, `rotation`, `origin` e `rescale` dos elementos; a exportação cuboide usa o bounding box transformado.
+- [ ] Preservar a orientação exata da rotação interna em uma malha não axis-aligned.
 - [x] Tratar modelos sem `elements` que dependem do parent.
 - [ ] Tratar modelos builtin com fallback explícito.
 - [ ] Criar relatório por modelo não resolvido.

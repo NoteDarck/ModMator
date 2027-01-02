@@ -242,14 +242,91 @@ fn shape_from_element(element: &Value) -> Option<Shape> {
         .next()
         .map(|uv| [uv[0], uv[1]])
         .unwrap_or([0, 0]);
-    Some(Shape {
+    let mut shape = Shape {
         shape_type: "block",
         from,
         to,
         uv,
         face_uv,
         face_textures,
-    })
+    };
+    if let Some(rotation) = element.get("rotation") {
+        rotate_element_shape(&mut shape, rotation);
+    }
+    Some(shape)
+}
+
+fn rotate_element_shape(shape: &mut Shape, rotation: &Value) {
+    let Some(axis) = rotation.get("axis").and_then(Value::as_str) else {
+        return;
+    };
+    let Some(angle) = rotation.get("angle").and_then(Value::as_f64) else {
+        return;
+    };
+    let origin = rotation
+        .get("origin")
+        .and_then(vector3_f64)
+        .unwrap_or([8.0, 8.0, 8.0]);
+    let radians = angle.to_radians();
+    let cosine = radians.cos();
+    let sine = radians.sin();
+    let rescale = rotation
+        .get("rescale")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let scale = if rescale && cosine.abs() > f64::EPSILON {
+        1.0 / cosine.abs()
+    } else {
+        1.0
+    };
+    let mut corners = Vec::with_capacity(8);
+    for x in [shape.from[0] as f64, shape.to[0] as f64] {
+        for y in [shape.from[1] as f64, shape.to[1] as f64] {
+            for z in [shape.from[2] as f64, shape.to[2] as f64] {
+                let point = [x - origin[0], y - origin[1], z - origin[2]];
+                let mut point = match axis {
+                    "x" => [
+                        point[0],
+                        point[1] * cosine - point[2] * sine,
+                        point[1] * sine + point[2] * cosine,
+                    ],
+                    "y" => [
+                        point[0] * cosine + point[2] * sine,
+                        point[1],
+                        -point[0] * sine + point[2] * cosine,
+                    ],
+                    "z" => [
+                        point[0] * cosine - point[1] * sine,
+                        point[0] * sine + point[1] * cosine,
+                        point[2],
+                    ],
+                    _ => return,
+                };
+                if rescale {
+                    for coordinate in &mut point {
+                        *coordinate *= scale;
+                    }
+                }
+                corners.push([
+                    point[0] + origin[0],
+                    point[1] + origin[1],
+                    point[2] + origin[2],
+                ]);
+            }
+        }
+    }
+    for axis in 0..3 {
+        shape.from[axis] = corners
+            .iter()
+            .map(|point| point[axis].round() as i32)
+            .min()
+            .unwrap_or(shape.from[axis]);
+        shape.to[axis] = corners
+            .iter()
+            .map(|point| point[axis].round() as i32)
+            .max()
+            .unwrap_or(shape.to[axis]);
+    }
 }
 
 fn vector3(value: &Value) -> Option<[i32; 3]> {
@@ -258,6 +335,15 @@ fn vector3(value: &Value) -> Option<[i32; 3]> {
         values.first()?.as_f64()?.round() as i32,
         values.get(1)?.as_f64()?.round() as i32,
         values.get(2)?.as_f64()?.round() as i32,
+    ])
+}
+
+fn vector3_f64(value: &Value) -> Option<[f64; 3]> {
+    let values = value.as_array()?;
+    Some([
+        values.first()?.as_f64()?,
+        values.get(1)?.as_f64()?,
+        values.get(2)?.as_f64()?,
     ])
 }
 
@@ -506,6 +592,18 @@ mod tests {
         assert_eq!(shape.face_uv["north"], [1, 3, 9, 15]);
         assert_eq!(shape.face_textures["north"], "#side");
         assert_eq!(shape.face_textures["south"], "example:block/side");
+    }
+
+    #[test]
+    fn applies_element_rotation_around_origin() {
+        let element = json!({
+            "from": [0, 0, 2],
+            "to": [4, 4, 6],
+            "rotation": { "origin": [8, 8, 8], "axis": "y", "angle": 90 }
+        });
+        let shape = shape_from_element(&element).expect("element válido");
+        assert_eq!(shape.from, [2, 0, 12]);
+        assert_eq!(shape.to, [6, 4, 16]);
     }
 
     #[test]
