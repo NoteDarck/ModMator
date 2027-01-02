@@ -307,3 +307,200 @@ git diff --check
 - Último commit conhecido: `387a6e1`.
 - Próximo grande objetivo: substituir o preview por renderização de modelos Minecraft reais com atlas de texturas.
 - Ao trabalhar neste documento, marcar tarefas concluídas com `[x]`, registrar limitações novas e não remover histórico sem explicar no commit.
+
+
+# Backlog adicional de ideias
+
+Esta seção reúne ideias que não são necessárias para o primeiro renderer real, mas podem transformar o ModMator em uma ferramenta completa de preparação de cenas Minecraft. Cada item deve ser avaliado por impacto, complexidade e compatibilidade com o Mine-imator antes de ser implementado.
+
+## Prioridade alta — tornar o fluxo mais confiável
+
+- [ ] Criar um assistente de primeiro uso com cinco etapas: mundo, assets, área, visualização e exportação.
+- [ ] Exibir uma tela de diagnóstico antes da leitura, com `level.dat`, regiões encontradas, versão detectada e JARs disponíveis.
+- [ ] Permitir cancelar leitura, resolução de assets e exportação sem deixar arquivos incompletos.
+- [ ] Usar diretório temporário para exportar e mover os arquivos para o destino apenas quando tudo terminar.
+- [ ] Fazer backup automático de uma exportação anterior antes de substituí-la.
+- [ ] Adicionar botão para abrir a pasta de saída no gerenciador de arquivos.
+- [ ] Adicionar botão para abrir o README/guia local.
+- [ ] Salvar e restaurar a última aba aberta, câmera, zoom e seleção.
+- [ ] Detectar quando o mundo ainda está aberto no Minecraft e mostrar aviso de possível leitura inconsistente.
+- [ ] Validar permissões de leitura e escrita antes de iniciar uma operação longa.
+- [ ] Gerar um relatório final em HTML ou JSON com todos os avisos e assets ausentes.
+
+## Compatibilidade com versões do Minecraft
+
+- [ ] Criar uma tabela interna de `DataVersion` para versões conhecidas.
+- [ ] Detectar automaticamente a versão aproximada do JAR vanilla correspondente ao mundo.
+- [ ] Avisar quando a versão do mundo e a versão dos JARs forem incompatíveis.
+- [ ] Suportar mudanças de paleta entre versões antigas, 1.16+, 1.18+ e versões futuras.
+- [ ] Criar testes de regressão com saves de várias versões.
+- [ ] Tratar corretamente o Overworld, Nether e End.
+- [ ] Permitir escolher uma dimensão em uma lista em vez de exigir caminhos manuais.
+- [ ] Detectar submundos de servidores e estruturas de dimensões customizadas.
+- [ ] Permitir selecionar múltiplos mundos e criar uma fila de exportação.
+
+## Resource packs e assets
+
+- [ ] Permitir adicionar um ou mais resource packs `.zip`.
+- [ ] Respeitar a ordem de prioridade dos resource packs.
+- [ ] Mostrar qual arquivo forneceu cada textura e modelo.
+- [ ] Detectar texturas com animação e escolher um frame representativo.
+- [ ] Suportar texturas emissivas quando existirem.
+- [ ] Suportar modelos de itens usados como parte de blocos.
+- [ ] Detectar modelos gerados por loaders específicos quando possível.
+- [ ] Criar cache de assets com hash do JAR/resource pack e da versão do Minecraft.
+- [ ] Invalidar o cache automaticamente quando um JAR mudar.
+- [ ] Permitir limpar o cache pela interface.
+- [ ] Mostrar um navegador de assets com pesquisa por namespace e nome.
+- [ ] Permitir visualizar uma textura individual antes da exportação.
+- [ ] Permitir substituir manualmente uma textura ausente.
+
+## Renderer e qualidade visual
+
+- [ ] Implementar occlusion culling por chunk.
+- [ ] Implementar frustum culling para não desenhar o que está fora da câmera.
+- [ ] Implementar level of detail para cenas muito grandes.
+- [ ] Criar carregamento progressivo: primeiro terreno, depois modelos e texturas.
+- [ ] Mostrar uma miniatura ou visão geral enquanto a cena completa carrega.
+- [ ] Implementar céu, neblina e cor de ambiente configuráveis.
+- [ ] Implementar iluminação direcional básica.
+- [ ] Adicionar ambient occlusion opcional.
+- [ ] Adicionar seleção de modo de renderização: sólido, texturizado e wireframe.
+- [ ] Adicionar modo de visualização de chunks e regiões.
+- [ ] Mostrar bordas de chunk e coordenadas de região.
+- [ ] Mostrar eixos X, Y e Z.
+- [ ] Adicionar régua de distância.
+- [ ] Permitir capturar screenshots da visualização.
+- [ ] Permitir exportar uma imagem da câmera atual.
+- [ ] Permitir salvar e recuperar posições de câmera.
+- [ ] Adicionar controles de teclado semelhantes a editores 3D.
+- [ ] Suportar seleção por caixa, laço e pincel.
+- [ ] Permitir ocultar uma camada Y específica.
+- [ ] Permitir ocultar blocos por namespace ou categoria.
+
+## Entidades e conteúdo especial
+
+- [ ] Ler entidades móveis do mundo.
+- [ ] Mostrar entidades como marcadores ou modelos simples.
+- [ ] Ler posições e rotações de entidades.
+- [ ] Permitir ocultar mobs, itens, partículas e projéteis.
+- [ ] Ler armor stands e poses quando disponíveis.
+- [ ] Ler aldeões e profissões como metadados.
+- [ ] Ler textos de placas e letreiros.
+- [ ] Ler cabeçalhos de mapas e pinturas.
+- [ ] Ler conteúdos de baús e contêineres.
+- [ ] Mostrar ou ocultar block entities em um filtro próprio.
+- [ ] Exportar uma lista de entidades selecionadas.
+- [ ] Definir política explícita para redstone, líquidos e blocos animados.
+
+## Exportação para Mine-imator
+
+- [ ] Criar um pacote único contendo schematic, modelos, texturas e manifesto.
+- [ ] Criar nomes de arquivos previsíveis, estáveis e sem colisões entre mods.
+- [ ] Preservar namespace e ID original em metadados do modelo.
+- [ ] Gerar um arquivo de instruções de importação junto ao pacote.
+- [ ] Criar uma prévia dos assets modded exportados.
+- [ ] Exportar somente os modelos efetivamente usados no recorte.
+- [ ] Oferecer opção de exportar todos os assets detectados.
+- [ ] Oferecer opção de consolidar texturas em um atlas para o Mine-imator.
+- [ ] Investigar geração automática de bibliotecas de modelos do Mine-imator.
+- [ ] Investigar se é possível gerar uma cena Mine-imator já com referências aos modelos.
+- [ ] Criar adaptadores para formatos de cenário alternativos se necessário.
+- [ ] Testar abertura real dos arquivos em versões diferentes do Mine-imator.
+- [ ] Documentar limitações que não podem ser resolvidas pelo formato `.schematic`.
+
+## Performance e estabilidade
+
+- [ ] Medir tempo de leitura por região, chunk e quantidade de blocos.
+- [ ] Adicionar métricas opcionais no relatório de diagnóstico.
+- [ ] Processar regiões em paralelo com limite configurável de threads.
+- [ ] Evitar abrir o mesmo JAR repetidamente durante a resolução.
+- [ ] Indexar entradas dos JARs uma única vez.
+- [ ] Fazer cache de blockstates, modelos e texturas resolvidos.
+- [ ] Limitar memória usada pelo atlas e pela malha.
+- [ ] Adicionar modo de baixo consumo para computadores fracos.
+- [ ] Mostrar estimativa de tempo restante em operações longas.
+- [ ] Fazer recuperação parcial quando uma região estiver corrompida.
+- [ ] Garantir que o cancelamento encerre threads e feche arquivos.
+- [ ] Criar testes de stress com recortes grandes.
+- [ ] Criar benchmark de leitura, resolução e renderização.
+
+## Segurança e confiabilidade
+
+- [ ] Tratar JARs e resource packs como arquivos não confiáveis.
+- [ ] Impedir travessia de diretórios ao extrair nomes de assets.
+- [ ] Limitar tamanho de entradas compactadas antes de descompactar.
+- [ ] Limitar profundidade de herança de modelos.
+- [ ] Detectar ciclos de `parent` e referências de textura.
+- [ ] Validar JSON e NBT antes de consumir grandes quantidades de memória.
+- [ ] Nunca executar conteúdo encontrado dentro de JARs.
+- [ ] Sanitizar nomes de arquivos exportados.
+- [ ] Informar claramente quais arquivos serão criados antes da exportação.
+- [ ] Evitar sobrescrever arquivos sem confirmação explícita.
+
+## Interface e acessibilidade
+
+- [ ] Adicionar modo claro e modo escuro.
+- [ ] Permitir aumentar tamanho das fontes.
+- [ ] Melhorar contraste de avisos e textos secundários.
+- [ ] Adicionar atalhos de teclado documentados.
+- [ ] Adicionar tooltips em todos os controles técnicos.
+- [ ] Oferecer linguagem simples para usuários iniciantes.
+- [ ] Manter modo avançado para usuários experientes.
+- [ ] Adicionar navegação por teclado.
+- [ ] Informar o motivo de cada erro e a ação recomendada.
+- [ ] Permitir copiar logs e diagnósticos com um botão.
+- [ ] Adicionar botão para gerar um pacote de diagnóstico para suporte.
+- [ ] Adicionar suporte a português, inglês e espanhol.
+
+## Integração com ferramentas externas
+
+- [ ] Detectar Prism Launcher, Modrinth App, CurseForge e MultiMC.
+- [ ] Permitir selecionar uma instância específica.
+- [ ] Detectar automaticamente a pasta de saída do Mine-imator.
+- [ ] Adicionar opção para abrir o Mine-imator após a exportação.
+- [ ] Adicionar integração opcional com pastas de projeto.
+- [ ] Permitir arrastar e soltar `level.dat`, pastas de mundo, JARs e resource packs na janela.
+- [ ] Permitir arrastar um mundo diretamente para o executável.
+- [ ] Criar comandos CLI para listar mundos, assets e modelos resolvidos.
+- [ ] Criar comando CLI para gerar apenas o catálogo de assets.
+- [ ] Criar comando CLI para validar um mundo sem exportar.
+- [ ] Criar comando CLI para exportar vários recortes em lote.
+
+## Qualidade do projeto e colaboração
+
+- [ ] Documentar cada módulo novo no README de arquitetura.
+- [ ] Manter changelog por versão.
+- [ ] Usar issues ou tarefas para cada fase grande.
+- [ ] Exigir testes para mudanças no parser Anvil e no resolvedor de modelos.
+- [ ] Adicionar fixtures pequenas e redistribuíveis para testes.
+- [ ] Não adicionar saves reais de usuários ao repositório.
+- [ ] Adicionar revisão automática de YAML do GitHub Actions.
+- [ ] Testar instaladores em máquinas limpas.
+- [ ] Registrar limitações conhecidas em cada release.
+- [ ] Manter compatibilidade com sistemas sem GPU dedicada.
+- [ ] Revisar dependências e licenças antes de cada release.
+- [ ] Adicionar contribuições e instruções para agentes em `CONTRIBUTING.md`.
+
+## Roadmap sugerido
+
+### Curto prazo
+
+Priorizar a correção do fluxo `level.dat` → pasta do mundo → regiões, a indexação de JARs, a resolução completa de blockstates/modelos simples e uma primeira malha texturizada real para cubos e modelos com `elements`.
+
+### Médio prazo
+
+Depois, implementar atlas de texturas, transparência, variants, multipart, seleção por clique 3D, filtros por mod e exportação dos modelos reais usados no recorte.
+
+### Longo prazo
+
+Por fim, adicionar entidades, block entities, dimensões múltiplas, resource packs, geração de pacotes completos para Mine-imator, integração com launchers e otimizações para mundos grandes.
+
+## Registro de decisões
+
+- [ ] Registrar por que o formato de exportação foi escolhido.
+- [ ] Registrar quais recursos do Minecraft não podem ser representados pelo Mine-imator.
+- [ ] Registrar a prioridade de assets quando vanilla, mod e resource pack fornecem o mesmo caminho.
+- [ ] Registrar mudanças incompatíveis no formato do manifesto.
+- [ ] Registrar versões testadas do Minecraft e do Mine-imator.
+- [ ] Registrar decisões de desempenho e limites de memória.
