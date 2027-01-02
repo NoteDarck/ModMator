@@ -15,14 +15,14 @@ struct Model {
     name: String,
     texture: String,
     texture_size: [u32; 2],
-    parts: [Part; 1],
+    parts: Vec<Part>,
 }
 
 #[derive(Serialize)]
 struct Part {
     name: String,
     position: [i32; 3],
-    shapes: [Shape; 1],
+    shapes: Vec<Shape>,
 }
 
 #[derive(Serialize)]
@@ -79,7 +79,7 @@ pub(crate) fn export_for_blocks(
     let mut unresolved = Vec::new();
 
     for block_id in block_ids {
-        let Some(texture) = find_block_texture(&jars, &block_id) else {
+        let Some((shapes, texture)) = find_block_asset(&jars, &block_id) else {
             unresolved.push(block_id);
             continue;
         };
@@ -98,15 +98,10 @@ pub(crate) fn export_for_blocks(
             name: block_id.clone(),
             texture: texture_name.clone(),
             texture_size: [size.0, size.1],
-            parts: [Part {
+            parts: vec![Part {
                 name: "block".into(),
                 position: [0, 0, 0],
-                shapes: [Shape {
-                    shape_type: "block",
-                    from: [0, 0, 0],
-                    to: [16, 16, 16],
-                    uv: [0, 0],
-                }],
+                shapes,
             }],
         };
         fs::write(&model_path, serde_json::to_vec_pretty(&model)?)?;
@@ -132,7 +127,7 @@ pub(crate) fn export_for_blocks(
     Ok((exported_count, unresolved_count))
 }
 
-fn find_block_texture(jars: &[PathBuf], block_id: &str) -> Option<Vec<u8>> {
+fn find_block_asset(jars: &[PathBuf], block_id: &str) -> Option<(Vec<Shape>, Vec<u8>)> {
     let (namespace, name) = block_id.split_once(':').unwrap_or(("minecraft", block_id));
     let blockstate_entry = format!("assets/{namespace}/blockstates/{name}.json");
     for jar in jars {
@@ -146,12 +141,72 @@ fn find_block_texture(jars: &[PathBuf], block_id: &str) -> Option<Vec<u8>> {
             continue;
         };
         let (model_namespace, model_path) = model_from_blockstate(&blockstate, namespace)?;
+        let shapes = model_shapes(&mut archive, &model_namespace, &model_path, 0)?;
         let textures = model_textures(&mut archive, &model_namespace, &model_path);
         if let Some(bytes) = texture_bytes(&mut archive, &model_namespace, &textures) {
-            return Some(bytes);
+            return Some((shapes, bytes));
         }
     }
     None
+}
+
+fn model_shapes(
+    archive: &mut ZipArchive<fs::File>,
+    namespace: &str,
+    path: &str,
+    depth: usize,
+) -> Option<Vec<Shape>> {
+    if depth >= 16 {
+        return None;
+    }
+    let entry = format!("assets/{namespace}/models/{path}.json");
+    let model = read_json(archive, &entry)?;
+    if let Some(elements) = model.get("elements").and_then(Value::as_array) {
+        let shapes = elements
+            .iter()
+            .filter_map(shape_from_element)
+            .collect::<Vec<_>>();
+        if !shapes.is_empty() {
+            return Some(shapes);
+        }
+    }
+    let parent = model.get("parent").and_then(Value::as_str)?;
+    let (parent_namespace, parent_path) = split_resource(parent, namespace);
+    model_shapes(archive, &parent_namespace, &parent_path, depth + 1)
+}
+
+fn shape_from_element(element: &Value) -> Option<Shape> {
+    let from = vector3(element.get("from")?)?;
+    let to = vector3(element.get("to")?)?;
+    let uv = element
+        .get("faces")
+        .and_then(Value::as_object)
+        .and_then(|faces| faces.values().find_map(|face| face.get("uv")))
+        .and_then(vector2)
+        .unwrap_or([0, 0]);
+    Some(Shape {
+        shape_type: "block",
+        from,
+        to,
+        uv,
+    })
+}
+
+fn vector3(value: &Value) -> Option<[i32; 3]> {
+    let values = value.as_array()?;
+    Some([
+        values.first()?.as_f64()?.round() as i32,
+        values.get(1)?.as_f64()?.round() as i32,
+        values.get(2)?.as_f64()?.round() as i32,
+    ])
+}
+
+fn vector2(value: &Value) -> Option<[i32; 2]> {
+    let values = value.as_array()?;
+    Some([
+        values.first()?.as_f64()?.round() as i32,
+        values.get(1)?.as_f64()?.round() as i32,
+    ])
 }
 
 fn read_json(archive: &mut ZipArchive<fs::File>, entry: &str) -> Option<Value> {
@@ -284,4 +339,44 @@ fn safe_name(block_id: &str) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn converts_model_element_with_uv_into_shape() {
+        let element = json!({
+            "from": [0, 1.5, 2],
+            "to": [8, 16, 14],
+            "faces": {
+                "north": { "uv": [1, 3, 9, 15] }
+            }
+        });
+        let shape = shape_from_element(&element).expect("element válido");
+        assert_eq!(shape.from, [0, 2, 2]);
+        assert_eq!(shape.to, [8, 16, 14]);
+        assert_eq!(shape.uv, [1, 3]);
+    }
+
+    #[test]
+    fn accepts_variant_and_multipart_model_references() {
+        let variant = json!({
+            "variants": { "facing=north": { "model": "example:block/machine" } }
+        });
+        assert_eq!(
+            model_from_blockstate(&variant, "minecraft"),
+            Some(("example".into(), "block/machine".into()))
+        );
+
+        let multipart = json!({
+            "multipart": [{ "apply": { "model": "example:block/base" } }]
+        });
+        assert_eq!(
+            model_from_blockstate(&multipart, "minecraft"),
+            Some(("example".into(), "block/base".into()))
+        );
+    }
 }

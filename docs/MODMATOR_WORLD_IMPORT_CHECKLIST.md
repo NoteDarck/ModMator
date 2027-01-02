@@ -63,6 +63,9 @@ Fluxo obrigatório do produto:
 - [ ] A geometria do preview ainda é predominantemente um cubo por bloco.
 - [ ] Variants, multipart, rotação e herança de modelos ainda não estão completos.
 - [ ] O exportador `.mimodel` ainda não reproduz integralmente todos os elementos do modelo Minecraft.
+- [x] O exportador já converte múltiplos `elements` resolvidos do modelo Minecraft em múltiplas formas no `.mimodel`.
+- [x] O resolvedor já percorre `parent` para obter `elements` herdados quando o modelo filho não os define.
+- [ ] O exportador ainda usa uma única textura representativa por modelo; é necessário exportar todas as texturas por face e preservar UVs completos.
 - [ ] A associação automática de assets modded no Mine-imator ainda não está resolvida.
 - [ ] Entidades e block entities ainda não são visualizadas/exportadas integralmente.
 - [ ] Resource packs ainda não são tratados como fonte prioritária de assets.
