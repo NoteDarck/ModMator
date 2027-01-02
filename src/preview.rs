@@ -171,7 +171,40 @@ fn block_elements(archives: &mut [Archive], id: &str) -> Option<Vec<ElementGeome
     let bytes = read_entry(archives, &blockstate_path)?;
     let json: Value = serde_json::from_slice(&bytes).ok()?;
     let (model_namespace, model_path) = model_from_blockstate(&json)?;
-    model_elements(archives, &model_namespace, &model_path, 0)
+    let textures = model_textures(archives, &model_namespace, &model_path);
+    let mut elements = model_elements(archives, &model_namespace, &model_path, 0)?;
+    for element in &mut elements {
+        for face in element.faces.values_mut() {
+            if let Some(resolved) =
+                resolve_texture_reference(&face.texture, &textures, &model_namespace)
+            {
+                face.texture = resolved;
+            }
+        }
+    }
+    Some(elements)
+}
+
+fn resolve_texture_reference(
+    reference: &str,
+    textures: &HashMap<String, String>,
+    default_namespace: &str,
+) -> Option<String> {
+    let mut current = reference.to_string();
+    for _ in 0..8 {
+        if !current.starts_with('#') {
+            let (namespace, path) = split_rl(&current)?;
+            return Some(format!("{namespace}:{}", path.trim_end_matches(".png")));
+        }
+        current = textures.get(&current[1..])?.clone();
+    }
+    let (namespace, path) = split_rl(&current).or_else(|| {
+        Some((
+            default_namespace.to_string(),
+            current.trim_start_matches('#').to_string(),
+        ))
+    })?;
+    Some(format!("{namespace}:{}", path.trim_end_matches(".png")))
 }
 
 fn model_textures(
@@ -614,4 +647,30 @@ pub(crate) fn build(
         truncated,
         world_info,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_chained_texture_reference_to_canonical_path() {
+        let textures = HashMap::from([
+            ("side".to_string(), "#base".to_string()),
+            ("base".to_string(), "example:block/side".to_string()),
+        ]);
+        assert_eq!(
+            resolve_texture_reference("#side", &textures, "minecraft"),
+            Some("example:block/side".to_string())
+        );
+    }
+
+    #[test]
+    fn resolves_implicit_minecraft_texture_namespace() {
+        let textures = HashMap::new();
+        assert_eq!(
+            resolve_texture_reference("minecraft:block/stone", &textures, "minecraft"),
+            Some("minecraft:block/stone".to_string())
+        );
+    }
 }
