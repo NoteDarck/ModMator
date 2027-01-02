@@ -2,6 +2,7 @@ use crate::preview::{self, Terrain};
 use eframe::egui::{self, Color32, FontFamily, FontId, RichText, Stroke, TextStyle};
 use rfd::FileDialog;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -214,6 +215,7 @@ struct GuiApp {
     preview_label: String,
     preview_notice: Option<String>,
     terrain: Option<Terrain>,
+    preview_textures: HashMap<String, egui::TextureHandle>,
     camera: Camera,
     selection_anchor: Option<egui::Pos2>,
 }
@@ -625,6 +627,7 @@ impl GuiApp {
                     match result {
                         Ok(terrain) => {
                             self.terrain = Some(terrain);
+                            self.preview_textures.clear();
                             self.preview_state = PreviewState::Loaded;
                             self.camera = Camera::default();
                         }
@@ -871,7 +874,13 @@ impl GuiApp {
                 Stroke::new(1.0_f32, Color32::from_rgb(32, 42, 54)),
             );
             if let Some(terrain) = &self.terrain {
-                draw_terrain(&painter, rect, terrain, &self.camera);
+                draw_terrain(
+                    &painter,
+                    rect,
+                    terrain,
+                    &self.camera,
+                    &self.preview_textures,
+                );
             } else {
                 painter.text(
                     rect.center(),
@@ -1464,6 +1473,25 @@ impl eframe::App for GuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_result();
         self.poll_preview();
+        if let Some(terrain) = &self.terrain {
+            for (path, bytes) in &terrain.textures {
+                if self.preview_textures.contains_key(path) {
+                    continue;
+                }
+                let Ok(image) = image::load_from_memory(bytes) else {
+                    continue;
+                };
+                let image = image.to_rgba8();
+                let size = [image.width() as usize, image.height() as usize];
+                let color_image = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
+                let handle = ctx.load_texture(
+                    format!("modmator-preview-{path}"),
+                    color_image,
+                    egui::TextureOptions::NEAREST,
+                );
+                self.preview_textures.insert(path.clone(), handle);
+            }
+        }
         if self.phase == Phase::Running || matches!(self.preview_state, PreviewState::Loading) {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -1527,7 +1555,13 @@ fn normalize3(vector: [f32; 3]) -> [f32; 3] {
     [vector[0] / length, vector[1] / length, vector[2] / length]
 }
 
-fn draw_terrain(painter: &egui::Painter, rect: egui::Rect, terrain: &Terrain, camera: &Camera) {
+fn draw_terrain(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    terrain: &Terrain,
+    camera: &Camera,
+    textures: &HashMap<String, egui::TextureHandle>,
+) {
     let center = terrain.center;
     let distance = terrain.radius * 2.6 / camera.zoom.max(0.05);
     let pitch = camera.pitch.clamp(0.02, 1.52);
@@ -1587,6 +1621,30 @@ fn draw_terrain(painter: &egui::Painter, rect: egui::Rect, terrain: &Terrain, ca
         }
         if !visible {
             continue;
+        }
+        if let Some(texture_key) = face.texture.as_deref() {
+            if let Some(handle) = textures.get(texture_key) {
+                let mut textured = egui::Mesh::with_texture(handle.id());
+                let [u1, v1, u2, v2] = face.uv;
+                let uv = [
+                    egui::pos2(u1 / 16.0, v1 / 16.0),
+                    egui::pos2(u1 / 16.0, v2 / 16.0),
+                    egui::pos2(u2 / 16.0, v2 / 16.0),
+                    egui::pos2(u2 / 16.0, v1 / 16.0),
+                ];
+                let color = Color32::WHITE;
+                for (point, uv) in points.into_iter().zip(uv) {
+                    textured.vertices.push(egui::epaint::Vertex {
+                        pos: point,
+                        uv,
+                        color,
+                    });
+                }
+                textured.add_triangle(0, 1, 2);
+                textured.add_triangle(0, 2, 3);
+                painter.add(egui::Shape::mesh(textured));
+                continue;
+            }
         }
         let color = Color32::from_rgb(
             (face.color[0].clamp(0.0, 1.0) * 255.0).round() as u8,

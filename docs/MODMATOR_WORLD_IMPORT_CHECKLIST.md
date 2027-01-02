@@ -212,7 +212,8 @@ Uma cor média, um cubo genérico ou apenas o ID do bloco não contam como impor
 - [ ] Substituir cor média como caminho principal.
 - [x] Gerar faces reais a partir dos `elements` resolvidos, mantendo fallback cúbico quando necessário.
 - [x] Carregar UV completo e referência de textura por face na malha do preview.
-- [ ] Aplicar as texturas e UVs reais dessas faces no renderer `egui`.
+- [x] Transportar PNGs resolvidos ao `Terrain` e criar `TextureHandle` com filtro nearest na GUI.
+- [ ] Aplicar todas as texturas e UVs reais dessas faces no renderer `egui`; referências `#texture` ainda precisam ser resolvidas para o nome final.
 - [ ] Usar atlas texturizado na GPU ou backend apropriado.
 - [ ] Renderizar transparência/cutout com ordem adequada.
 - [ ] Aplicar iluminação básica por face.

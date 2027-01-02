@@ -25,6 +25,7 @@ pub(crate) struct Face {
 
 pub(crate) struct Terrain {
     pub(crate) faces: Vec<Face>,
+    pub(crate) textures: HashMap<String, Vec<u8>>,
     pub(crate) block_count: usize,
     pub(crate) unique_blocks: usize,
     pub(crate) missing_textures: usize,
@@ -270,6 +271,46 @@ fn texture_color(archives: &mut [Archive], textures: &HashMap<String, String>) -
     None
 }
 
+fn texture_bytes(
+    archives: &mut [Archive],
+    textures: &HashMap<String, String>,
+) -> Vec<(String, Vec<u8>)> {
+    let candidates = ["all", "top", "side", "texture", "particle", "front", "end"]
+        .iter()
+        .filter_map(|key| textures.get(*key).cloned())
+        .chain(textures.values().cloned())
+        .collect::<Vec<_>>();
+    let mut result = Vec::new();
+    let mut seen = HashSet::new();
+    for value in candidates {
+        let mut current = value;
+        for _ in 0..8 {
+            if !current.starts_with('#') {
+                break;
+            }
+            let Some(next) = textures.get(&current[1..]) else {
+                current.clear();
+                break;
+            };
+            current = next.clone();
+        }
+        let Some((namespace, path)) = split_rl(&current) else {
+            continue;
+        };
+        let path = path.trim_end_matches(".png");
+        let entry = format!("assets/{namespace}/textures/{path}.png");
+        if !seen.insert(entry) {
+            continue;
+        }
+        if let Some(bytes) =
+            read_entry(archives, &format!("assets/{namespace}/textures/{path}.png"))
+        {
+            result.push((format!("{namespace}:{path}"), bytes));
+        }
+    }
+    result
+}
+
 fn block_color(archives: &mut [Archive], id: &str) -> Option<[u8; 3]> {
     let (modid, name) = id.split_once(':').unwrap_or(("minecraft", id));
     let blockstate_path = format!("assets/{modid}/blockstates/{name}.json");
@@ -281,6 +322,22 @@ fn block_color(archives: &mut [Archive], id: &str) -> Option<[u8; 3]> {
         return None;
     }
     texture_color(archives, &textures)
+}
+
+fn block_texture_bytes(archives: &mut [Archive], id: &str) -> Vec<(String, Vec<u8>)> {
+    let (modid, name) = id.split_once(':').unwrap_or(("minecraft", id));
+    let blockstate_path = format!("assets/{modid}/blockstates/{name}.json");
+    let Some(bytes) = read_entry(archives, &blockstate_path) else {
+        return Vec::new();
+    };
+    let Ok(json) = serde_json::from_slice::<Value>(&bytes) else {
+        return Vec::new();
+    };
+    let Some((namespace, model_path)) = model_from_blockstate(&json) else {
+        return Vec::new();
+    };
+    let textures = model_textures(archives, &namespace, &model_path);
+    texture_bytes(archives, &textures)
 }
 
 fn fallback_color(id: &str) -> [u8; 3] {
@@ -435,8 +492,12 @@ pub(crate) fn build(
         }
     }
     let mut colors: HashMap<String, [u8; 3]> = HashMap::new();
+    let mut textures: HashMap<String, Vec<u8>> = HashMap::new();
     let mut missing_textures = 0usize;
     for id in &unique_ids {
+        for (path, bytes) in block_texture_bytes(&mut archives, id) {
+            textures.entry(path).or_insert(bytes);
+        }
         match block_color(&mut archives, id) {
             Some(color) => {
                 colors.insert(id.clone(), color);
@@ -544,6 +605,7 @@ pub(crate) fn build(
 
     Ok(Terrain {
         faces,
+        textures,
         block_count: blocks.len(),
         unique_blocks: unique_ids.len(),
         missing_textures,
