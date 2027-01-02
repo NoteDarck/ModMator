@@ -172,23 +172,23 @@ Uma cor média, um cubo genérico ou apenas o ID do bloco não contam como impor
 
 ## Blockstates
 
-- [ ] Ler `assets/<namespace>/blockstates/<name>.json`.
-- [ ] Resolver `variants` de acordo com o estado do bloco.
-- [ ] Resolver `multipart`.
+- [x] Ler `assets/<namespace>/blockstates/<name>.json`.
+- [x] Resolver `variants` de acordo com o estado do bloco.
+- [x] Resolver `multipart`.
 - [ ] Resolver listas de modelos aleatórios de forma determinística.
 - [ ] Aplicar `x`, `y`, `uvlock` e rotações.
 - [ ] Informar blockstates ausentes.
-- [ ] Criar testes para variantes e multipart.
+- [x] Criar testes para variantes e multipart.
 
 ## Modelos
 
-- [ ] Ler `assets/<namespace>/models/block/*.json`.
-- [ ] Resolver `parent` recursivamente.
-- [ ] Resolver `textures` herdadas.
-- [ ] Resolver referências `#texture`.
-- [ ] Converter `elements` em faces 3D.
+- [x] Ler `assets/<namespace>/models/block/*.json`.
+- [x] Resolver `parent` recursivamente.
+- [x] Resolver `textures` herdadas.
+- [x] Resolver referências `#texture`.
+- [x] Converter `elements` em faces 3D.
 - [ ] Aplicar `from`, `to`, `rotation`, `origin` e `rescale`.
-- [ ] Tratar modelos sem `elements` que dependem do parent.
+- [x] Tratar modelos sem `elements` que dependem do parent.
 - [ ] Tratar modelos builtin com fallback explícito.
 - [ ] Criar relatório por modelo não resolvido.
 

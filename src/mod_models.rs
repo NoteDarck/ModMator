@@ -57,14 +57,11 @@ pub(crate) fn export_for_blocks(
     mods: &Path,
 ) -> Result<(usize, usize)> {
     let jars = find_jars(mods)?;
-    let mut block_ids = blocks
+    let block_states = blocks
         .iter()
         .filter(|block| !block.id.starts_with("minecraft:"))
-        .map(|block| block.id.clone())
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    block_ids.sort();
+        .map(|block| (block.id.clone(), block.state.clone()))
+        .collect::<BTreeMap<_, _>>();
 
     let output_dir = output_schematic
         .parent()
@@ -78,9 +75,9 @@ pub(crate) fn export_for_blocks(
     let mut exported = Vec::new();
     let mut unresolved = Vec::new();
 
-    for block_id in block_ids {
-        let Some((shapes, texture)) = find_block_asset(&jars, &block_id) else {
-            unresolved.push(block_id);
+    for (block_id, block_state) in &block_states {
+        let Some((shapes, texture)) = find_block_asset(&jars, block_id, block_state) else {
+            unresolved.push(block_id.clone());
             continue;
         };
         let size = image::load_from_memory(&texture)
@@ -106,7 +103,7 @@ pub(crate) fn export_for_blocks(
         };
         fs::write(&model_path, serde_json::to_vec_pretty(&model)?)?;
         exported.push(ExportedModel {
-            block: block_id,
+            block: block_id.clone(),
             model: model_path.display().to_string(),
             texture: texture_path.display().to_string(),
         });
@@ -127,7 +124,11 @@ pub(crate) fn export_for_blocks(
     Ok((exported_count, unresolved_count))
 }
 
-fn find_block_asset(jars: &[PathBuf], block_id: &str) -> Option<(Vec<Shape>, Vec<u8>)> {
+fn find_block_asset(
+    jars: &[PathBuf],
+    block_id: &str,
+    block_state: &BTreeMap<String, String>,
+) -> Option<(Vec<Shape>, Vec<u8>)> {
     let (namespace, name) = block_id.split_once(':').unwrap_or(("minecraft", block_id));
     let blockstate_entry = format!("assets/{namespace}/blockstates/{name}.json");
     for jar in jars {
@@ -140,11 +141,21 @@ fn find_block_asset(jars: &[PathBuf], block_id: &str) -> Option<(Vec<Shape>, Vec
         let Some(blockstate) = read_json(&mut archive, &blockstate_entry) else {
             continue;
         };
-        let (model_namespace, model_path) = model_from_blockstate(&blockstate, namespace)?;
-        let shapes = model_shapes(&mut archive, &model_namespace, &model_path, 0)?;
-        let textures = model_textures(&mut archive, &model_namespace, &model_path);
-        if let Some(bytes) = texture_bytes(&mut archive, &model_namespace, &textures) {
-            return Some((shapes, bytes));
+        let models = models_from_blockstate(&blockstate, namespace, block_state);
+        let mut shapes = Vec::new();
+        let mut texture = None;
+        for (model_namespace, model_path) in models {
+            let model_shapes = model_shapes(&mut archive, &model_namespace, &model_path, 0)?;
+            let textures = model_textures(&mut archive, &model_namespace, &model_path);
+            if texture.is_none() {
+                texture = texture_bytes(&mut archive, &model_namespace, &textures);
+            }
+            shapes.extend(model_shapes);
+        }
+        if let Some(bytes) = texture {
+            if !shapes.is_empty() {
+                return Some((shapes, bytes));
+            }
         }
     }
     None
@@ -216,35 +227,78 @@ fn read_json(archive: &mut ZipArchive<fs::File>, entry: &str) -> Option<Value> {
     serde_json::from_str(&raw).ok()
 }
 
-fn model_from_blockstate(state: &Value, default_namespace: &str) -> Option<(String, String)> {
-    let raw = state
-        .get("variants")
-        .and_then(Value::as_object)
-        .and_then(|variants| {
-            variants.values().find_map(|entry| {
-                if let Some(items) = entry.as_array() {
-                    items.first().and_then(|item| item.get("model"))
-                } else {
-                    entry.get("model")
-                }
-            })
+fn models_from_blockstate(
+    state: &Value,
+    default_namespace: &str,
+    block_state: &BTreeMap<String, String>,
+) -> Vec<(String, String)> {
+    if let Some(variants) = state.get("variants").and_then(Value::as_object) {
+        return variants
+            .iter()
+            .filter(|(condition, _)| variant_matches(condition, block_state))
+            .flat_map(|(_, entry)| model_entries(entry, default_namespace))
+            .take(1)
+            .collect();
+    }
+
+    state
+        .get("multipart")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|part| {
+            part.get("when")
+                .is_none_or(|condition| multipart_matches(condition, block_state))
         })
-        .or_else(|| {
-            state
-                .get("multipart")
-                .and_then(Value::as_array)
-                .and_then(|parts| parts.first())
-                .and_then(|part| part.get("apply"))
-                .and_then(|apply| {
-                    if let Some(items) = apply.as_array() {
-                        items.first().and_then(|item| item.get("model"))
-                    } else {
-                        apply.get("model")
-                    }
-                })
-        })?
-        .as_str()?;
-    Some(split_resource(raw, default_namespace))
+        .flat_map(|part| {
+            part.get("apply")
+                .map(|apply| model_entries(apply, default_namespace))
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+fn model_entries(entry: &Value, default_namespace: &str) -> Vec<(String, String)> {
+    let entries = entry
+        .as_array()
+        .map_or_else(|| vec![entry], |items| items.iter().collect());
+    entries
+        .into_iter()
+        .filter_map(|item| item.get("model").and_then(Value::as_str))
+        .map(|model| split_resource(model, default_namespace))
+        .collect()
+}
+
+fn variant_matches(condition: &str, block_state: &BTreeMap<String, String>) -> bool {
+    if condition.is_empty() {
+        return true;
+    }
+    condition.split(',').all(|entry| {
+        let Some((key, expected)) = entry.split_once('=') else {
+            return false;
+        };
+        block_state
+            .get(key)
+            .is_some_and(|actual| expected.split('|').any(|value| value == actual))
+    })
+}
+
+fn multipart_matches(condition: &Value, block_state: &BTreeMap<String, String>) -> bool {
+    if let Some(object) = condition.as_object() {
+        if let Some(or) = object.get("OR").and_then(Value::as_array) {
+            return or.iter().any(|item| multipart_matches(item, block_state));
+        }
+        return object.iter().all(|(key, expected)| {
+            let Some(actual) = block_state.get(key) else {
+                return false;
+            };
+            expected
+                .as_str()
+                .map(|value| value.split('|').any(|item| item == actual))
+                .unwrap_or(false)
+        });
+    }
+    true
 }
 
 fn model_textures(
@@ -367,16 +421,31 @@ mod tests {
             "variants": { "facing=north": { "model": "example:block/machine" } }
         });
         assert_eq!(
-            model_from_blockstate(&variant, "minecraft"),
-            Some(("example".into(), "block/machine".into()))
+            models_from_blockstate(
+                &variant,
+                "minecraft",
+                &BTreeMap::from([(String::from("facing"), String::from("north"))])
+            ),
+            vec![("example".into(), "block/machine".into())]
         );
 
         let multipart = json!({
-            "multipart": [{ "apply": { "model": "example:block/base" } }]
+            "multipart": [
+                { "when": { "powered": "true" }, "apply": { "model": "example:block/powered" } },
+                { "apply": [{ "model": "example:block/base" }, { "model": "example:block/detail" }] }
+            ]
         });
         assert_eq!(
-            model_from_blockstate(&multipart, "minecraft"),
-            Some(("example".into(), "block/base".into()))
+            models_from_blockstate(
+                &multipart,
+                "minecraft",
+                &BTreeMap::from([(String::from("powered"), String::from("true"))])
+            ),
+            vec![
+                ("example".into(), "block/powered".into()),
+                ("example".into(), "block/base".into()),
+                ("example".into(), "block/detail".into())
+            ]
         );
     }
 }
