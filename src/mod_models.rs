@@ -14,6 +14,7 @@ use crate::{find_jars, Block};
 struct Model {
     name: String,
     texture: String,
+    textures: Vec<String>,
     texture_size: [u32; 2],
     parts: Vec<Part>,
 }
@@ -54,6 +55,7 @@ struct ExportedModel {
     block: String,
     model: String,
     texture: String,
+    textures: Vec<String>,
 }
 
 /// Creates standalone Mine-imator custom block models and textures next to the schematic.
@@ -84,24 +86,41 @@ pub(crate) fn export_for_blocks(
     let mut unresolved = Vec::new();
 
     for (block_id, block_state) in &block_states {
-        let Some((shapes, texture)) = find_block_asset(&jars, block_id, block_state) else {
+        let Some((shapes, textures)) = find_block_asset(&jars, block_id, block_state) else {
             unresolved.push(block_id.clone());
             continue;
         };
-        let size = image::load_from_memory(&texture)
+        let first_texture = textures
+            .first()
+            .map(|(_, bytes)| bytes)
+            .ok_or_else(|| anyhow::anyhow!("nenhuma textura foi resolvida para {block_id}"))?;
+        let size = image::load_from_memory(first_texture)
             .with_context(|| format!("decodificando a textura para {block_id}"))?
             .dimensions();
         let safe_name = safe_name(&block_id);
         let model_name = format!("{safe_name}.mimodel");
-        let texture_name = format!("{safe_name}.png");
         let model_path = asset_dir.join(&model_name);
-        let texture_path = asset_dir.join(&texture_name);
         fs::create_dir_all(&asset_dir)?;
-        fs::write(&texture_path, texture)?;
+        let mut texture_names = Vec::new();
+        for (index, (_, bytes)) in textures.into_iter().enumerate() {
+            let texture_name = if index == 0 {
+                format!("{safe_name}.png")
+            } else {
+                format!("{safe_name}_{index}.png")
+            };
+            fs::write(asset_dir.join(&texture_name), bytes)?;
+            texture_names.push(texture_name);
+        }
+        let texture_name = texture_names[0].clone();
+        let texture_paths = texture_names
+            .iter()
+            .map(|name| asset_dir.join(name).display().to_string())
+            .collect::<Vec<_>>();
 
         let model = Model {
             name: block_id.clone(),
             texture: texture_name.clone(),
+            textures: texture_names.clone(),
             texture_size: [size.0, size.1],
             parts: vec![Part {
                 name: "block".into(),
@@ -113,7 +132,8 @@ pub(crate) fn export_for_blocks(
         exported.push(ExportedModel {
             block: block_id.clone(),
             model: model_path.display().to_string(),
-            texture: texture_path.display().to_string(),
+            texture: texture_paths[0].clone(),
+            textures: texture_paths,
         });
     }
 
@@ -136,7 +156,7 @@ fn find_block_asset(
     jars: &[PathBuf],
     block_id: &str,
     block_state: &BTreeMap<String, String>,
-) -> Option<(Vec<Shape>, Vec<u8>)> {
+) -> Option<(Vec<Shape>, Vec<(String, Vec<u8>)>)> {
     let (namespace, name) = block_id.split_once(':').unwrap_or(("minecraft", block_id));
     let blockstate_entry = format!("assets/{namespace}/blockstates/{name}.json");
     for jar in jars {
@@ -151,7 +171,7 @@ fn find_block_asset(
         };
         let models = models_from_blockstate(&blockstate, namespace, block_state);
         let mut shapes = Vec::new();
-        let mut texture = None;
+        let mut resolved_textures = Vec::new();
         for model_ref in models {
             let mut model_shapes =
                 model_shapes(&mut archive, &model_ref.namespace, &model_ref.path, 0)?;
@@ -161,15 +181,15 @@ fn find_block_asset(
                 model_ref.rotation_y,
             );
             let textures = model_textures(&mut archive, &model_ref.namespace, &model_ref.path);
-            if texture.is_none() {
-                texture = texture_bytes(&mut archive, &model_ref.namespace, &textures);
+            for texture in texture_bytes_all(&mut archive, &model_ref.namespace, &textures) {
+                if !resolved_textures.iter().any(|(path, _)| path == &texture.0) {
+                    resolved_textures.push(texture);
+                }
             }
             shapes.extend(model_shapes);
         }
-        if let Some(bytes) = texture {
-            if !shapes.is_empty() {
-                return Some((shapes, bytes));
-            }
+        if !resolved_textures.is_empty() && !shapes.is_empty() {
+            return Some((shapes, resolved_textures));
         }
     }
     None
@@ -384,11 +404,11 @@ fn model_textures(
     textures
 }
 
-fn texture_bytes(
+fn texture_bytes_all(
     archive: &mut ZipArchive<fs::File>,
     namespace: &str,
     textures: &BTreeMap<String, String>,
-) -> Option<Vec<u8>> {
+) -> Vec<(String, Vec<u8>)> {
     let order = ["all", "top", "side", "texture", "front", "particle"];
     let mut candidates = order
         .iter()
@@ -397,6 +417,7 @@ fn texture_bytes(
         .collect::<Vec<_>>();
     candidates.extend(textures.values().cloned());
     let mut seen = HashSet::new();
+    let mut resolved = Vec::new();
     for candidate in candidates {
         let mut value = candidate;
         for _ in 0..8 {
@@ -420,10 +441,10 @@ fn texture_bytes(
         };
         let mut bytes = Vec::new();
         if file.read_to_end(&mut bytes).is_ok() && image::load_from_memory(&bytes).is_ok() {
-            return Some(bytes);
+            resolved.push((format!("{ns}:{path}"), bytes));
         }
     }
-    None
+    resolved
 }
 
 fn split_resource(resource: &str, default_namespace: &str) -> (String, String) {
