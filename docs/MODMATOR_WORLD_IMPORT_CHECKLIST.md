@@ -2,16 +2,22 @@
 
 > Documento de continuidade para agentes que trabalharem neste projeto. Atualize as caixas de seleção e a seção de estado atual após cada mudança relevante.
 
-## Objetivo do projeto
+## Objetivo principal do projeto
 
-Transformar o ModMator em um importador real de mundos Minecraft Java para o Mine-imator:
+O ModMator existe principalmente para resolver uma limitação do Mine-imator: o Mine-imator não importa diretamente os modelos e as texturas dos mods do Minecraft Java. O produto final deve transformar um recorte de um mundo Minecraft em um cenário utilizável no Mine-imator, levando junto os modelos, as geometrias, os estados e as texturas dos blocos modded usados naquele recorte.
+
+O projeto não deve ser tratado apenas como um visualizador de mundo ou conversor de `.mca`. A leitura de `level.dat` e dos chunks é o meio para descobrir quais blocos aparecem no cenário; a entrega principal é um pacote de cenário e assets modded que o usuário consiga abrir e utilizar no Mine-imator.
+
+Fluxo obrigatório do produto:
 
 1. Selecionar a pasta do mundo ou diretamente o arquivo `level.dat`.
 2. Ler os metadados do mundo a partir de `level.dat`.
 3. Localizar e ler os chunks reais em `region/r.x.z.mca`.
 4. Visualizar o recorte em 3D com a geometria e as texturas reais do Minecraft.
 5. Resolver modelos, blockstates e texturas vanilla e de mods.
-6. Exportar um cenário compatível com o Mine-imator e os assets modded auxiliares.
+6. Identificar quais blocos vanilla e modded realmente aparecem no recorte.
+7. Resolver os modelos e texturas reais usados por esses blocos nos JARs dos mods e resource packs.
+8. Exportar um cenário compatível com o Mine-imator e um pacote de assets modded prontos para uso.
 
 ## Regras importantes
 
@@ -20,7 +26,9 @@ Transformar o ModMator em um importador real de mundos Minecraft Java para o Min
 - Os blocos do mundo ficam nos arquivos `region/r.x.z.mca`.
 - Para importar um mundo completo, nunca descartar a pasta pai de `level.dat`.
 - Um `.schematic` sozinho não registra automaticamente modelos customizados de mods no Mine-imator.
-- Modelos e texturas modded precisam ser exportados como assets auxiliares e documentados em um manifesto.
+- Modelos e texturas modded são o objetivo central do ModMator, não uma funcionalidade opcional.
+- Todo bloco modded usado no recorte deve ter um status: exportado, substituído por fallback ou não resolvido.
+- O pacote final deve conter os assets modded usados e instruções claras para disponibilizá-los no Mine-imator.
 - Não substituir a renderização real por apenas cores médias das texturas na versão final.
 - Não quebrar o suporte atual a mundos Anvil, `blocks.json`, `blocks.csv`, CLI e GUI.
 
@@ -58,6 +66,22 @@ Transformar o ModMator em um importador real de mundos Minecraft Java para o Min
 - [ ] A associação automática de assets modded no Mine-imator ainda não está resolvida.
 - [ ] Entidades e block entities ainda não são visualizadas/exportadas integralmente.
 - [ ] Resource packs ainda não são tratados como fonte prioritária de assets.
+
+## Critério de aceite do objetivo principal
+
+O objetivo principal só deve ser marcado como concluído quando um mundo de teste contiver blocos de pelo menos dois mods diferentes e o ModMator conseguir:
+
+- [ ] Ler o mundo a partir da pasta ou de `level.dat`.
+- [ ] Localizar os blocos modded nos chunks selecionados.
+- [ ] Identificar o JAR responsável por cada namespace.
+- [ ] Resolver blockstate, modelo, parent, elementos, UV e texturas reais.
+- [ ] Mostrar esses blocos com sua aparência real no visualizador 3D.
+- [ ] Exportar os modelos e todas as texturas necessárias para um pacote separado.
+- [ ] Associar cada bloco do recorte ao asset exportado por meio de um manifesto.
+- [ ] Abrir o cenário no Mine-imator sem substituir blocos modded por cubos genéricos silenciosamente.
+- [ ] Informar claramente qualquer bloco que não possa ser convertido.
+
+Uma cor média, um cubo genérico ou apenas o ID do bloco não contam como importação de modelo modded concluída. Esses recursos só podem existir como fallback visual ou modo de diagnóstico.
 
 ---
 
@@ -230,6 +254,8 @@ Transformar o ModMator em um importador real de mundos Minecraft Java para o Min
 
 # Fase 5 — Exportação para Mine-imator
 
+Esta fase é a entrega principal do projeto. O arquivo `.schematic` representa a posição e os IDs dos blocos, mas o pacote modded é o que permite levar ao Mine-imator os modelos e texturas que ele não conhece sozinho.
+
 ## Schematic
 
 - [x] Exportar gzip-NBT Sponge Schematic v1.
@@ -252,6 +278,11 @@ Transformar o ModMator em um importador real de mundos Minecraft Java para o Min
 - [ ] Registrar JAR de origem e versão.
 - [ ] Registrar estados usados no recorte.
 - [ ] Criar pacote de assets pronto para importar no Mine-imator.
+- [ ] Fazer o pacote conter somente os modelos e texturas usados no recorte, salvo quando o usuário escolher "exportar catálogo completo".
+- [ ] Criar uma tabela de correspondência `namespace:id + blockstate -> asset Mine-imator`.
+- [ ] Garantir que nenhum bloco modded seja silenciosamente convertido em bloco vanilla.
+- [ ] Mostrar no final quantos modelos modded foram realmente exportados.
+- [ ] Mostrar no final quantos modelos ficaram pendentes e por quê.
 - [ ] Investigar se é possível gerar um projeto/cena Mine-imator que referencie automaticamente os modelos.
 - [ ] Documentar claramente o que o formato `.schematic` não consegue registrar.
 
